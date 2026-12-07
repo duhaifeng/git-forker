@@ -45,6 +45,8 @@ const CHANGES_SECTION_MIN: f32 = 72.0;
 /// 树状视图里每一级目录的缩进。
 const CHANGES_TREE_INDENT: f32 = 14.0;
 const CHANGES_TREE_ROW: f32 = 22.0;
+/// 列表和合并列表里一行的高度，不含行间距。
+const CHANGE_LIST_ROW: f32 = 20.0;
 /// 未暂存文件行右侧删除按钮占的宽度。
 const DISCARD_SLOT: f32 = 22.0;
 
@@ -85,6 +87,31 @@ enum Area {
 struct ListedChange<'a> {
     change: &'a FileChange,
     area: Area,
+}
+
+/// 本地更改树状视图里的一行。文件行的 `index` 指向当次过滤结果。
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum ChangeTreeRow {
+    Folder {
+        path: String,
+        depth: usize,
+        count: usize,
+        discardable: bool,
+        actionable: bool,
+    },
+    File {
+        index: usize,
+        depth: usize,
+    },
+}
+
+/// 两个更改列表的可见树行。文件上万时不能每帧重建。
+struct ChangeTrees {
+    filter: String,
+    structure: u64,
+    data_generation: u64,
+    unstaged: Vec<ChangeTreeRow>,
+    staged: Vec<ChangeTreeRow>,
 }
 
 struct ChangeRow {
@@ -210,6 +237,12 @@ pub struct RepoTab {
     expanded: HashSet<String>,
     /// 本地更改树状视图里收起的目录，键是 `区域/路径`。
     collapsed_changes: HashSet<String>,
+    /// 收起或展开目录时加一，用来判断树行缓存是否过期。
+    changes_structure: u64,
+    /// 每次重新读取仓库后加一。
+    data_generation: u64,
+    /// 树状本地更改的可见行。
+    change_trees: Option<ChangeTrees>,
     /// 本地更改的文件排列方式，启动时从界面状态恢复，默认树状。
     pub changes_layout: ChangesLayout,
     change_filter: String,
@@ -325,6 +358,9 @@ impl RepoTab {
             collapsed: ["tags", "stashes", "submodules"].map(String::from).into(),
             expanded: HashSet::new(),
             collapsed_changes: HashSet::new(),
+            changes_structure: 0,
+            data_generation: 0,
+            change_trees: None,
             changes_layout: ChangesLayout::Tree,
             change_filter: String::new(),
             selected_change: None,
@@ -456,6 +492,7 @@ impl RepoTab {
             }
         }
         self.error = None;
+        self.data_generation = self.data_generation.wrapping_add(1);
         self.data = Some(data);
         match Repo::discover(&self.root) {
             Ok(repo) => self.validate_selection(&repo),
@@ -1549,6 +1586,9 @@ impl RepoTab {
         );
         let staged_items =
             listed_changes(&data.tree.staged, Area::Staged, &[], Area::Staged, &keep);
+        if self.changes_layout == ChangesLayout::Tree {
+            self.ensure_change_trees(&unstaged_items, &staged_items);
+        }
 
         let available = ui.available_rect_before_wrap();
         let ratio = changes_split_ratio(ui);
@@ -1706,110 +1746,168 @@ impl RepoTab {
         group: &str,
         empty: &str,
     ) {
-        let layout = self.changes_layout;
-        egui::ScrollArea::vertical()
-            .id_salt(group)
-            .auto_shrink(false)
-            .show(ui, |ui| {
-                if items.is_empty() {
+        if items.is_empty() {
+            egui::ScrollArea::vertical()
+                .id_salt(group)
+                .auto_shrink(false)
+                .show(ui, |ui| {
                     ui.weak(empty);
-                    return;
-                }
-                match layout {
-                    ChangesLayout::List => {
-                        for item in items {
+                });
+            return;
+        }
+        match self.changes_layout {
+            ChangesLayout::List => {
+                egui::ScrollArea::vertical()
+                    .id_salt(group)
+                    .auto_shrink(false)
+                    .show_rows(ui, CHANGE_LIST_ROW, items.len(), |ui, range| {
+                        for item in &items[range] {
                             self.change_row(ui, item.change, item.area);
                         }
-                    }
-                    ChangesLayout::Combined => {
-                        let mut sorted = items.to_vec();
-                        sorted.sort_by(|a, b| a.change.path.cmp(&b.change.path));
-                        for item in &sorted {
+                    });
+            }
+            ChangesLayout::Combined => {
+                let mut order: Vec<usize> = (0..items.len()).collect();
+                order.sort_by(|&a, &b| items[a].change.path.cmp(&items[b].change.path));
+                egui::ScrollArea::vertical()
+                    .id_salt(group)
+                    .auto_shrink(false)
+                    .show_rows(ui, CHANGE_LIST_ROW, order.len(), |ui, range| {
+                        for &index in &order[range] {
+                            let item = items[index];
                             self.combined_row(ui, item.change, item.area);
                         }
-                    }
-                    ChangesLayout::Tree => self.change_tree(ui, items, group),
-                }
-            });
+                    });
+            }
+            ChangesLayout::Tree => self.change_tree(ui, items, group),
+        }
+    }
+
+    fn ensure_change_trees(&mut self, unstaged: &[ListedChange<'_>], staged: &[ListedChange<'_>]) {
+        let filter = self.change_filter.clone();
+        let structure = self.changes_structure;
+        let data_generation = self.data_generation;
+        let current = self.change_trees.as_ref().is_some_and(|cache| {
+            cache.filter == filter
+                && cache.structure == structure
+                && cache.data_generation == data_generation
+        });
+        if current {
+            return;
+        }
+        let forced_open = !filter.is_empty();
+        let unstaged_rows =
+            change_tree_rows(unstaged, "unstaged", &self.collapsed_changes, forced_open);
+        let staged_rows = change_tree_rows(staged, "staged", &self.collapsed_changes, forced_open);
+        self.change_trees = Some(ChangeTrees {
+            filter,
+            structure,
+            data_generation,
+            unstaged: unstaged_rows,
+            staged: staged_rows,
+        });
     }
 
     fn change_tree(&mut self, ui: &mut Ui, items: &[ListedChange<'_>], group: &str) {
-        ui.spacing_mut().item_spacing.y = 0.0;
-        let mut sorted = items.to_vec();
-        sorted.sort_by(|a, b| a.change.path.cmp(&b.change.path));
-        let names: Vec<&str> = sorted
-            .iter()
-            .map(|item| item.change.path.as_str())
-            .collect();
-        let nodes = sidebar::tree(&names);
-        let forced_open = !self.change_filter.is_empty();
-        let mut hidden_below: Option<usize> = None;
-        for node in nodes {
-            let depth = match &node {
-                sidebar::Node::Folder { depth, .. } | sidebar::Node::Leaf { depth, .. } => *depth,
-            };
-            if let Some(limit) = hidden_below {
-                if depth > limit {
-                    continue;
+        let rows = self
+            .change_trees
+            .as_mut()
+            .map(|cache| {
+                if group == "staged" {
+                    std::mem::take(&mut cache.staged)
+                } else {
+                    std::mem::take(&mut cache.unstaged)
                 }
-                hidden_below = None;
+            })
+            .unwrap_or_default();
+        // 行高固定，滚动区域只布局看得见的行。间距只在列表内部清掉，避免把标题和列表贴在一起。
+        ui.scope(|ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            egui::ScrollArea::vertical()
+                .id_salt(group)
+                .auto_shrink(false)
+                .show_rows(ui, CHANGES_TREE_ROW, rows.len(), |ui, range| {
+                    for row in &rows[range] {
+                        self.paint_change_tree_row(ui, items, group, row);
+                    }
+                });
+        });
+        if let Some(cache) = &mut self.change_trees {
+            if group == "staged" {
+                cache.staged = rows;
+            } else {
+                cache.unstaged = rows;
             }
-            match node {
-                sidebar::Node::Folder { path, name, depth } => {
-                    let key = format!("{group}/{path}");
-                    let open = forced_open || !self.collapsed_changes.contains(&key);
-                    let prefix = format!("{path}/");
-                    let under: Vec<ListedChange<'_>> = sorted
-                        .iter()
-                        .copied()
-                        .filter(|item| item.change.path.starts_with(&prefix))
-                        .collect();
-                    let discardable = under.iter().any(|item| item.area == Area::Unstaged);
-                    let row = change_folder_row(ui, name, depth, open, discardable);
-                    let tip = if row.over_discard {
-                        tr!("放弃此文件夹的更改…").to_string()
-                    } else {
-                        tr!("{count} 个文件", count = under.len())
-                    };
-                    let response = row.response.on_hover_text(tip);
-                    if row.over_discard && response.clicked() {
-                        self.dialog = Some(Dialog::Discard {
-                            changes: folder_discard_changes(&under),
-                        });
-                    } else if response.double_clicked() {
-                        // 单击已经切换过展开状态，双击暂存时改回去。
-                        if !forced_open {
-                            toggle_collapsed(&mut self.collapsed_changes, &key);
-                        }
-                        if let Some(action) = folder_index_action(&under) {
-                            self.actions.push(action);
-                        }
-                    } else if response.clicked() && !forced_open {
-                        toggle_collapsed(&mut self.collapsed_changes, &key);
+        }
+    }
+
+    fn paint_change_tree_row(
+        &mut self,
+        ui: &mut Ui,
+        items: &[ListedChange<'_>],
+        group: &str,
+        row: &ChangeTreeRow,
+    ) {
+        match row {
+            ChangeTreeRow::File { index, depth } => {
+                let Some(item) = items.get(*index) else {
+                    return;
+                };
+                let name = item
+                    .change
+                    .path
+                    .rsplit_once('/')
+                    .map(|(_, name)| name)
+                    .unwrap_or(item.change.path.as_str());
+                self.change_tree_file(ui, item.change, item.area, name, *depth);
+            }
+            ChangeTreeRow::Folder {
+                path,
+                depth,
+                count,
+                discardable,
+                actionable,
+            } => {
+                let key = format!("{group}/{path}");
+                let forced_open = !self.change_filter.is_empty();
+                let open = forced_open || !self.collapsed_changes.contains(&key);
+                let name = path.rsplit_once('/').map(|(_, name)| name).unwrap_or(path);
+                let row = change_folder_row(ui, name, *depth, open, *discardable);
+                let tip = if row.over_discard {
+                    tr!("放弃此文件夹的更改…").to_string()
+                } else {
+                    tr!("{count} 个文件", count = count)
+                };
+                let response = row.response.on_hover_text(tip);
+                if row.over_discard && response.clicked() {
+                    self.dialog = Some(Dialog::Discard {
+                        changes: folder_discard_changes(&under_folder(items, path)),
+                    });
+                } else if response.double_clicked() {
+                    // 单击已经切换过展开状态，双击暂存时改回去。
+                    if !forced_open {
+                        self.toggle_change_folder(&key);
                     }
-                    let actionable = under.iter().any(|item| item.area != Area::Conflicted);
-                    if actionable {
-                        response.context_menu(|ui| self.change_folder_menu(ui, &path, &sorted));
+                    if let Some(action) = folder_index_action(&under_folder(items, path)) {
+                        self.actions.push(action);
                     }
-                    if !open {
-                        hidden_below = Some(depth);
-                    }
+                } else if response.clicked() && !forced_open {
+                    self.toggle_change_folder(&key);
                 }
-                sidebar::Node::Leaf { index, name, depth } => {
-                    let item = sorted[index];
-                    self.change_tree_file(ui, item.change, item.area, name, depth);
+                if *actionable {
+                    response.context_menu(|ui| self.change_folder_menu(ui, path, items));
                 }
             }
         }
     }
 
+    fn toggle_change_folder(&mut self, key: &str) {
+        toggle_collapsed(&mut self.collapsed_changes, key);
+        self.changes_structure = self.changes_structure.wrapping_add(1);
+    }
+
     fn change_folder_menu(&mut self, ui: &mut Ui, folder: &str, items: &[ListedChange<'_>]) {
-        let prefix = format!("{folder}/");
-        let under: Vec<ListedChange<'_>> = items
-            .iter()
-            .copied()
-            .filter(|item| item.change.path.starts_with(&prefix))
-            .collect();
+        let under = under_folder(items, folder);
         if under.iter().any(|item| item.area == Area::Staged) {
             if ui.button(tr!("取消暂存此文件夹")).clicked() {
                 if let Some(action) = folder_index_action(&under) {
@@ -2763,6 +2861,102 @@ fn paint_changes_split(ui: &Ui, available: Rect, handle: Rect) {
     }
 }
 
+/// 按路径做成当前展开状态下看得见的树。目录里的文件数在同一次遍历里累计。
+fn change_tree_rows(
+    items: &[ListedChange<'_>],
+    group: &str,
+    collapsed: &HashSet<String>,
+    forced_open: bool,
+) -> Vec<ChangeTreeRow> {
+    struct OpenDir {
+        name: String,
+        open: bool,
+        row: Option<usize>,
+    }
+
+    let mut order: Vec<usize> = (0..items.len()).collect();
+    order.sort_by(|&a, &b| items[a].change.path.cmp(&items[b].change.path));
+
+    let mut rows = Vec::new();
+    let mut open: Vec<OpenDir> = Vec::new();
+    for index in order {
+        let path = items[index].change.path.as_str();
+        let mut parts = path.split('/');
+        let _ = parts.next_back();
+        let folders: Vec<&str> = parts.collect();
+
+        let common = open
+            .iter()
+            .zip(folders.iter())
+            .take_while(|(dir, folder)| dir.name == **folder)
+            .count();
+        open.truncate(common);
+        let mut hidden = open.iter().any(|dir| !dir.open);
+        for (depth, folder) in folders.iter().enumerate().skip(common) {
+            let folder_path = folders[..=depth].join("/");
+            let is_open = forced_open || !collapsed.contains(&format!("{group}/{folder_path}"));
+            let row = if hidden {
+                None
+            } else {
+                rows.push(ChangeTreeRow::Folder {
+                    path: folder_path,
+                    depth,
+                    count: 0,
+                    discardable: false,
+                    actionable: false,
+                });
+                Some(rows.len() - 1)
+            };
+            open.push(OpenDir {
+                name: (*folder).to_string(),
+                open: is_open,
+                row,
+            });
+            if !is_open {
+                hidden = true;
+            }
+        }
+        if !hidden {
+            rows.push(ChangeTreeRow::File {
+                index,
+                depth: folders.len(),
+            });
+        }
+        let area = items[index].area;
+        for dir in &open {
+            let Some(row) = dir.row else {
+                continue;
+            };
+            let ChangeTreeRow::Folder {
+                count,
+                discardable,
+                actionable,
+                ..
+            } = &mut rows[row]
+            else {
+                continue;
+            };
+            *count += 1;
+            if area == Area::Unstaged {
+                *discardable = true;
+            }
+            if area != Area::Conflicted {
+                *actionable = true;
+            }
+        }
+    }
+    rows
+}
+
+fn under_folder<'a>(items: &[ListedChange<'a>], folder: &str) -> Vec<ListedChange<'a>> {
+    let prefix = format!("{folder}/");
+    items
+        .iter()
+        .copied()
+        .filter(|item| item.change.path.starts_with(&prefix))
+        .collect()
+}
+
 fn listed_changes<'a>(
     first: &'a [FileChange],
     first_area: Area,
@@ -2786,7 +2980,8 @@ fn listed_changes<'a>(
 
 fn file_row(ui: &mut Ui, change: &FileChange, selected: bool, discardable: bool) -> ChangeRow {
     let width = ui.available_width();
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 20.0), Sense::click());
+    let (rect, response) =
+        ui.allocate_exact_size(Vec2::new(width, CHANGE_LIST_ROW), Sense::click());
     let visuals = ui.visuals();
     if selected {
         ui.painter()
@@ -2836,7 +3031,8 @@ fn combined_file_row(
     discardable: bool,
 ) -> ChangeRow {
     let width = ui.available_width();
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 20.0), Sense::click());
+    let (rect, response) =
+        ui.allocate_exact_size(Vec2::new(width, CHANGE_LIST_ROW), Sense::click());
     paint_change_row_background(ui, rect, &response, selected);
     let show_discard = discardable && response.hovered();
     let badge = Rect::from_min_size(rect.min + Vec2::new(2.0, 0.0), Vec2::new(18.0, 20.0));
@@ -3251,5 +3447,100 @@ mod tests {
 
         let only_conflict = [listed(&conflict, Area::Conflicted)];
         assert!(folder_index_action(&only_conflict).is_none());
+    }
+
+    fn sample(path: &str, kind: ChangeKind) -> FileChange {
+        FileChange {
+            path: path.into(),
+            old_path: None,
+            kind,
+        }
+    }
+
+    #[test]
+    fn change_tree_rows_hides_collapsed_folder_but_keeps_its_file_count() {
+        let files = [
+            sample("README", ChangeKind::Modified),
+            sample("a/b/c.txt", ChangeKind::Modified),
+            sample("a/b/d.txt", ChangeKind::Added),
+            sample("a/e.txt", ChangeKind::Untracked),
+        ];
+        let items = [
+            listed(&files[0], Area::Unstaged),
+            listed(&files[1], Area::Unstaged),
+            listed(&files[2], Area::Staged),
+            listed(&files[3], Area::Unstaged),
+        ];
+
+        let collapsed = HashSet::from(["unstaged/a/b".to_string()]);
+        let rows = change_tree_rows(&items, "unstaged", &collapsed, false);
+        assert_eq!(
+            rows,
+            vec![
+                ChangeTreeRow::File { index: 0, depth: 0 },
+                ChangeTreeRow::Folder {
+                    path: "a".into(),
+                    depth: 0,
+                    count: 3,
+                    discardable: true,
+                    actionable: true,
+                },
+                ChangeTreeRow::Folder {
+                    path: "a/b".into(),
+                    depth: 1,
+                    count: 2,
+                    discardable: true,
+                    actionable: true,
+                },
+                ChangeTreeRow::File { index: 3, depth: 1 },
+            ]
+        );
+
+        let collapsed_root = HashSet::from(["unstaged/a".to_string()]);
+        let rows = change_tree_rows(&items, "unstaged", &collapsed_root, false);
+        assert_eq!(
+            rows,
+            vec![
+                ChangeTreeRow::File { index: 0, depth: 0 },
+                ChangeTreeRow::Folder {
+                    path: "a".into(),
+                    depth: 0,
+                    count: 3,
+                    discardable: true,
+                    actionable: true,
+                },
+            ]
+        );
+
+        let rows = change_tree_rows(&items, "unstaged", &collapsed, true);
+        assert!(
+            rows.iter()
+                .any(|row| matches!(row, ChangeTreeRow::File { index: 1, depth: 2 }))
+        );
+    }
+
+    #[test]
+    fn change_tree_rows_builds_tens_of_thousands_of_files_quickly() {
+        let files: Vec<FileChange> = (0..40_000)
+            .map(|i| {
+                sample(
+                    &format!("apps/pkg{}/src/dir{}/f{}.txt", i % 80, (i / 80) % 40, i),
+                    ChangeKind::Untracked,
+                )
+            })
+            .collect();
+        let items: Vec<_> = files
+            .iter()
+            .map(|change| listed(change, Area::Unstaged))
+            .collect();
+        let started = std::time::Instant::now();
+        let rows = change_tree_rows(&items, "unstaged", &HashSet::new(), false);
+        let elapsed = started.elapsed();
+        assert!(rows.len() > 40_000, "{}", rows.len());
+        assert!(
+            elapsed.as_millis() < 500,
+            "构建 {count} 行用了 {elapsed:?}",
+            count = rows.len()
+        );
     }
 }
