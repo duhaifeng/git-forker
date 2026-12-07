@@ -134,6 +134,35 @@ pub fn install(fonts: &mut FontDefinitions) {
     }
 }
 
+/// 应用图标：蓝底圆角矩形，上面是白色的提交分叉。
+pub fn paint_app_icon(painter: &Painter, rect: Rect) {
+    let scale = rect.width() / 64.0;
+    let origin = rect.min;
+    let point = |x: f32, y: f32| pos2(origin.x + x * scale, origin.y + y * scale);
+    let radius = (14.0 * scale).round() as u8;
+    painter.rect_filled(
+        rect,
+        CornerRadius::same(radius),
+        Color32::from_rgb(0x2f, 0x6f, 0xeb),
+    );
+    let stroke = egui::Stroke::new(4.0 * scale, Color32::WHITE);
+    painter.line_segment([point(22.0, 16.0), point(22.0, 48.0)], stroke);
+    painter.add(egui::epaint::CubicBezierShape::from_points_stroke(
+        [
+            point(22.0, 28.0),
+            point(34.0, 28.0),
+            point(34.0, 36.0),
+            point(42.0, 36.0),
+        ],
+        false,
+        Color32::TRANSPARENT,
+        stroke,
+    ));
+    for (x, y) in [(22.0, 16.0), (22.0, 48.0), (44.0, 36.0)] {
+        painter.circle_filled(point(x, y), 5.0 * scale, Color32::WHITE);
+    }
+}
+
 /// 以 `center` 为中心、按 `size` 画图标。按字形的实际笔画居中，不受字体行高影响。
 pub fn paint(painter: &Painter, center: Pos2, size: f32, icon: Icon, color: Color32) {
     let galley = painter.layout_no_wrap(

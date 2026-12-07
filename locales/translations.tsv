@@ -367,7 +367,8 @@ git-forker: 切换前自动贮藏	git-forker: 切換前自動儲藏	git-forker: 
 确定删除标签 {name}？	確定刪除標籤 {name}？	Delete tag {name}?	タグ {name} を削除しますか？
 确定删除贮藏“{message}”？此操作无法撤销。	確定刪除儲藏「{message}」？此操作無法復原。	Delete stash "{message}"? This cannot be undone.	スタッシュ「{message}」を削除しますか？この操作は取り消せません。
 确定删除远程仓库 {name}？对应的远程跟踪分支也会删除。	確定刪除遠端儲存庫 {name}？對應的遠端追蹤分支也會刪除。	Delete remote {name}? Its remote-tracking branches are deleted too.	リモート {name} を削除しますか？対応するリモート追跡ブランチも削除されます。
-确定放弃 {count} 个文件的更改？未跟踪的文件会被删除，此操作无法撤销。	確定放棄 {count} 個檔案的變更？未追蹤的檔案會被刪除，此操作無法復原。	Discard changes in {count} files? Untracked files are deleted. This cannot be undone.	{count} 個のファイルの変更を破棄しますか？未追跡のファイルは削除されます。この操作は取り消せません。
+要放弃所选文件中的全部更改吗？	要放棄所選檔案中的全部變更嗎？	Do you want to discard all your changes in the selected files?	選択したファイルの変更をすべて破棄しますか？
+未提交的更改将全部丢失。	未提交的變更將全部遺失。	All uncommitted changes will be lost.	未コミットの変更はすべて失われます。
 窗口	視窗	Window	ウインドウ
 立即提交	立即提交	Commit Now	今すぐコミット
 第 {index} 个父提交	第 {index} 個父提交	Parent {index}	{index} 番目の親

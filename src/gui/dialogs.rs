@@ -175,6 +175,46 @@ pub struct DialogContext<'a> {
     pub local_changes: usize,
 }
 
+fn discard_frame(dark: bool) -> egui::Frame {
+    let fill = if dark {
+        Color32::from_rgb(0x3a, 0x3a, 0x3c)
+    } else {
+        Color32::from_rgb(0xf2, 0xf2, 0xf7)
+    };
+    egui::Frame::new()
+        .fill(fill)
+        .stroke(egui::Stroke::NONE)
+        .corner_radius(14.0)
+        .inner_margin(egui::Margin::same(20))
+        .shadow(egui::epaint::Shadow {
+            offset: [0, 8],
+            blur: 24,
+            spread: 0,
+            color: Color32::from_black_alpha(90),
+        })
+}
+
+fn alert_button(ui: &mut Ui, text: &str, primary: bool) -> egui::Response {
+    let dark = ui.visuals().dark_mode;
+    let (fill, color) = if primary {
+        (Color32::from_rgb(0x0a, 0x84, 0xff), Color32::WHITE)
+    } else if dark {
+        (Color32::from_rgb(0x63, 0x63, 0x66), Color32::WHITE)
+    } else {
+        (
+            Color32::from_rgb(0xe3, 0xe3, 0xe8),
+            Color32::from_rgb(0x1c, 0x1c, 0x1e),
+        )
+    };
+    ui.add(
+        egui::Button::new(RichText::new(text).size(13.5).color(color))
+            .fill(fill)
+            .stroke(egui::Stroke::NONE)
+            .corner_radius(8.0)
+            .min_size(egui::vec2(84.0, 30.0)),
+    )
+}
+
 impl Dialog {
     fn title(&self) -> &'static str {
         match self {
@@ -251,7 +291,16 @@ impl Dialog {
 
     pub fn show(&mut self, ctx: &egui::Context, env: &DialogContext<'_>) -> Outcome {
         let mut outcome = Outcome::Keep;
-        let modal = egui::Modal::new(egui::Id::unique("git-forker-dialog")).show(ctx, |ui| {
+        let discard = matches!(self, Dialog::Discard { .. });
+        let mut modal = egui::Modal::new(egui::Id::unique("git-forker-dialog"));
+        if discard {
+            modal = modal.frame(discard_frame(ctx.global_style().visuals.dark_mode));
+        }
+        let modal = modal.show(ctx, |ui| {
+            if discard {
+                self.discard_alert(ui, &mut outcome);
+                return;
+            }
             ui.set_min_width(440.0);
             ui.heading(self.title());
             ui.add_space(8.0);
@@ -285,6 +334,48 @@ impl Dialog {
             outcome = Outcome::Cancel;
         }
         outcome
+    }
+
+    /// 放弃更改确认。图标在上，说明居左，按钮在右下角。
+    fn discard_alert(&mut self, ui: &mut Ui, outcome: &mut Outcome) {
+        ui.set_min_width(340.0);
+        ui.set_max_width(380.0);
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(48.0, 48.0), egui::Sense::hover());
+        super::icons::paint_app_icon(ui.painter(), rect);
+        ui.add_space(14.0);
+        ui.label(
+            RichText::new(tr!("要放弃所选文件中的全部更改吗？"))
+                .size(17.0)
+                .strong(),
+        );
+        ui.add_space(6.0);
+        let secondary = if ui.visuals().dark_mode {
+            Color32::from_rgb(0xc7, 0xc7, 0xcc)
+        } else {
+            Color32::from_rgb(0x6e, 0x6e, 0x73)
+        };
+        ui.label(
+            RichText::new(tr!("未提交的更改将全部丢失。"))
+                .size(13.5)
+                .color(secondary),
+        );
+        ui.add_space(18.0);
+        ui.horizontal(|ui| {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let confirm = alert_button(ui, tr!("放弃"), true);
+                let enter = ui
+                    .input(|input| input.key_pressed(egui::Key::Enter) && !input.modifiers.command);
+                if (confirm.clicked() || enter)
+                    && let Dialog::Discard { changes } = self
+                {
+                    *outcome = Outcome::Discard(std::mem::take(changes));
+                }
+                ui.add_space(6.0);
+                if alert_button(ui, tr!("取消"), false).clicked() {
+                    *outcome = Outcome::Cancel;
+                }
+            });
+        });
     }
 
     /// 绘制对话框内容，返回当前输入是否可以提交。
@@ -657,20 +748,7 @@ impl Dialog {
                 );
                 require(!subject.trim().is_empty(), tr!("摘要不能为空"))
             }
-            Dialog::Discard { changes } => {
-                ui.label(tr!(
-                    "确定放弃 {count} 个文件的更改？未跟踪的文件会被删除，此操作无法撤销。",
-                    count = changes.len()
-                ));
-                egui::ScrollArea::vertical()
-                    .max_height(160.0)
-                    .show(ui, |ui| {
-                        for change in changes.iter() {
-                            ui.monospace(&change.path);
-                        }
-                    });
-                Ok(())
-            }
+            Dialog::Discard { .. } => Ok(()),
             Dialog::Identity { name, email } => {
                 ui.label(tr!(
                     "提交需要作者姓名和邮箱。将写入全局 Git 配置 (git config --global)。"
