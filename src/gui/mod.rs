@@ -161,6 +161,7 @@ impl App {
         let mut tab = RepoTab::open(root);
         tab.set_diff_defaults(&self.state.preferences);
         tab.set_terminal(&self.state.preferences.terminal);
+        tab.changes_layout = self.state.preferences.changes_layout;
         tab
     }
 
@@ -1045,6 +1046,7 @@ impl eframe::App for App {
 
         let recent = self.state.recent_messages.clone();
         let mut open_requests = Vec::new();
+        let mut changes_layout = None;
         for (index, tab) in self.tabs.iter_mut().enumerate() {
             if Some(index) == self.active {
                 tab.windows(&ctx, &recent);
@@ -1057,8 +1059,16 @@ impl eframe::App for App {
                         self.state.remember_message(&message);
                         self.dirty = true;
                     }
+                    TabRequest::ChangesLayout(layout) => changes_layout = Some(layout),
                 }
             }
+        }
+        if let Some(layout) = changes_layout {
+            self.state.preferences.changes_layout = layout;
+            for tab in &mut self.tabs {
+                tab.changes_layout = layout;
+            }
+            self.dirty = true;
         }
         for path in open_requests {
             self.open_repository(path);

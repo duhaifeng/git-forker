@@ -22,7 +22,7 @@ use super::dialogs::{Dialog, DialogContext, LocalChanges, MergeMode, Outcome, Re
 use super::diff_view::{self, DiffMode, DiffRequest, DiffSelection, DiffViewOptions, HunkOp};
 use super::icons::{self, Icon};
 use super::platform;
-use super::state::Preferences;
+use super::state::{ChangesLayout, Preferences};
 use super::widgets::{self, LANE_WIDTH};
 
 /// 提交图最多显示的泳道数，超过部分被裁掉。
@@ -79,14 +79,6 @@ enum Area {
     Unstaged,
     Staged,
     Conflicted,
-}
-
-/// 本地更改里文件的排列方式，对应 Fork 的 View as Tree / List / Combined List。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-enum ChangesLayout {
-    List,
-    Tree,
-    Combined,
 }
 
 #[derive(Clone, Copy)]
@@ -159,6 +151,8 @@ enum AfterJob {
 pub enum TabRequest {
     OpenRepository(PathBuf),
     RememberMessage(String),
+    /// 把本地更改的排列方式写回界面状态，重启后保持。
+    ChangesLayout(ChangesLayout),
 }
 
 enum Action {
@@ -216,6 +210,8 @@ pub struct RepoTab {
     expanded: HashSet<String>,
     /// 本地更改树状视图里收起的目录，键是 `区域/路径`。
     collapsed_changes: HashSet<String>,
+    /// 本地更改的文件排列方式，启动时从界面状态恢复，默认树状。
+    pub changes_layout: ChangesLayout,
     change_filter: String,
     selected_change: Option<SelectedChange>,
     change_diff: Option<Result<FileDiff, String>>,
@@ -329,6 +325,7 @@ impl RepoTab {
             collapsed: ["tags", "stashes", "submodules"].map(String::from).into(),
             expanded: HashSet::new(),
             collapsed_changes: HashSet::new(),
+            changes_layout: ChangesLayout::Tree,
             change_filter: String::new(),
             selected_change: None,
             change_diff: None,
@@ -1686,7 +1683,7 @@ impl RepoTab {
 
     fn changes_view_button(&mut self, ui: &mut Ui) {
         let response = icons::icon_button(ui, Icon::ListTree, tr!("更改的显示方式"));
-        let current = changes_layout(ui);
+        let current = self.changes_layout;
         egui::Popup::menu(&response).show(|ui| {
             for (layout, label) in [
                 (ChangesLayout::Tree, tr!("以树状显示")),
@@ -1694,7 +1691,8 @@ impl RepoTab {
                 (ChangesLayout::Combined, tr!("以合并列表显示")),
             ] {
                 if ui.selectable_label(current == layout, label).clicked() {
-                    set_changes_layout(ui, layout);
+                    self.changes_layout = layout;
+                    self.requests.push(TabRequest::ChangesLayout(layout));
                     ui.close();
                 }
             }
@@ -1708,7 +1706,7 @@ impl RepoTab {
         group: &str,
         empty: &str,
     ) {
-        let layout = changes_layout(ui);
+        let layout = self.changes_layout;
         egui::ScrollArea::vertical()
             .id_salt(group)
             .auto_shrink(false)
@@ -1761,22 +1759,35 @@ impl RepoTab {
                     let key = format!("{group}/{path}");
                     let open = forced_open || !self.collapsed_changes.contains(&key);
                     let prefix = format!("{path}/");
-                    let count = sorted
+                    let under: Vec<ListedChange<'_>> = sorted
                         .iter()
+                        .copied()
                         .filter(|item| item.change.path.starts_with(&prefix))
-                        .count();
-                    let response = change_folder_row(ui, name, depth, open)
-                        .on_hover_text(tr!("{count} 个文件", count = count));
-                    if response.clicked() && !response.double_clicked() && !forced_open {
-                        if self.collapsed_changes.contains(&key) {
-                            self.collapsed_changes.remove(&key);
-                        } else {
-                            self.collapsed_changes.insert(key);
+                        .collect();
+                    let discardable = under.iter().any(|item| item.area == Area::Unstaged);
+                    let row = change_folder_row(ui, name, depth, open, discardable);
+                    let tip = if row.over_discard {
+                        tr!("放弃此文件夹的更改…").to_string()
+                    } else {
+                        tr!("{count} 个文件", count = under.len())
+                    };
+                    let response = row.response.on_hover_text(tip);
+                    if row.over_discard && response.clicked() {
+                        self.dialog = Some(Dialog::Discard {
+                            changes: folder_discard_changes(&under),
+                        });
+                    } else if response.double_clicked() {
+                        // 单击已经切换过展开状态，双击暂存时改回去。
+                        if !forced_open {
+                            toggle_collapsed(&mut self.collapsed_changes, &key);
                         }
+                        if let Some(action) = folder_index_action(&under) {
+                            self.actions.push(action);
+                        }
+                    } else if response.clicked() && !forced_open {
+                        toggle_collapsed(&mut self.collapsed_changes, &key);
                     }
-                    let actionable = sorted.iter().any(|item| {
-                        item.area != Area::Conflicted && item.change.path.starts_with(&prefix)
-                    });
+                    let actionable = under.iter().any(|item| item.area != Area::Conflicted);
                     if actionable {
                         response.context_menu(|ui| self.change_folder_menu(ui, &path, &sorted));
                     }
@@ -1801,29 +1812,25 @@ impl RepoTab {
             .collect();
         if under.iter().any(|item| item.area == Area::Staged) {
             if ui.button(tr!("取消暂存此文件夹")).clicked() {
-                let paths = under.iter().map(|item| item.change.path.clone()).collect();
-                self.actions.push(Action::Unstage(paths));
+                if let Some(action) = folder_index_action(&under) {
+                    self.actions.push(action);
+                }
                 ui.close();
             }
             return;
         }
-        let unstaged: Vec<&FileChange> = under
-            .iter()
-            .filter(|item| item.area == Area::Unstaged)
-            .map(|item| item.change)
-            .collect();
-        if unstaged.is_empty() {
+        if !under.iter().any(|item| item.area == Area::Unstaged) {
             return;
         }
         if ui.button(tr!("暂存此文件夹")).clicked() {
-            self.actions.push(Action::Stage(
-                unstaged.iter().map(|change| change.path.clone()).collect(),
-            ));
+            if let Some(action) = folder_index_action(&under) {
+                self.actions.push(action);
+            }
             ui.close();
         }
         if ui.button(tr!("放弃此文件夹的更改…")).clicked() {
             self.dialog = Some(Dialog::Discard {
-                changes: unstaged.into_iter().cloned().collect(),
+                changes: folder_discard_changes(&under),
             });
             ui.close();
         }
@@ -2699,17 +2706,6 @@ fn fuzzy_match(text: &str, query: &str) -> bool {
         .all(|wanted| chars.any(|c| c == wanted))
 }
 
-fn changes_layout(ui: &Ui) -> ChangesLayout {
-    ui.data_mut(|data| {
-        data.get_persisted(egui::Id::unique("changes-layout"))
-            .unwrap_or(ChangesLayout::List)
-    })
-}
-
-fn set_changes_layout(ui: &Ui, layout: ChangesLayout) {
-    ui.data_mut(|data| data.insert_persisted(egui::Id::unique("changes-layout"), layout));
-}
-
 fn changes_split_ratio(ui: &Ui) -> f32 {
     ui.data_mut(|data| {
         data.get_persisted(egui::Id::unique("changes-split"))
@@ -2858,7 +2854,13 @@ fn combined_file_row(
     }
 }
 
-fn change_folder_row(ui: &mut Ui, name: &str, depth: usize, open: bool) -> egui::Response {
+fn change_folder_row(
+    ui: &mut Ui,
+    name: &str,
+    depth: usize,
+    open: bool,
+    discardable: bool,
+) -> ChangeRow {
     let width = ui.available_width();
     let (rect, response) =
         ui.allocate_exact_size(Vec2::new(width, CHANGES_TREE_ROW), Sense::click());
@@ -2883,8 +2885,52 @@ fn change_folder_row(ui: &mut Ui, name: &str, depth: usize, open: bool) -> egui:
     );
     x += 14.0;
     icons::paint_folder(ui.painter(), Pos2::new(x + 7.0, y), open);
-    paint_change_label(ui, rect, x + 18.0, name, ui.visuals().text_color());
-    response
+    let show_discard = discardable && response.hovered();
+    paint_change_label(
+        ui,
+        row_text_rect(rect, show_discard),
+        x + 18.0,
+        name,
+        ui.visuals().text_color(),
+    );
+    ChangeRow {
+        over_discard: paint_discard_button(ui, rect, &response, show_discard, false),
+        response,
+    }
+}
+
+/// 双击或菜单：已暂存区整夹取消暂存，未暂存区只暂存未暂存文件。冲突文件不动。
+fn folder_index_action(under: &[ListedChange<'_>]) -> Option<Action> {
+    if under.iter().any(|item| item.area == Area::Staged) {
+        return Some(Action::Unstage(
+            under.iter().map(|item| item.change.path.clone()).collect(),
+        ));
+    }
+    let paths: Vec<String> = under
+        .iter()
+        .filter(|item| item.area == Area::Unstaged)
+        .map(|item| item.change.path.clone())
+        .collect();
+    if paths.is_empty() {
+        None
+    } else {
+        Some(Action::Stage(paths))
+    }
+}
+
+/// 还原文件夹时放弃其中未暂存的更改。已暂存和冲突文件不在这里处理。
+fn folder_discard_changes(under: &[ListedChange<'_>]) -> Vec<FileChange> {
+    under
+        .iter()
+        .filter(|item| item.area == Area::Unstaged)
+        .map(|item| item.change.clone())
+        .collect()
+}
+
+fn toggle_collapsed(collapsed: &mut HashSet<String>, key: &str) {
+    if !collapsed.remove(key) {
+        collapsed.insert(key.to_string());
+    }
 }
 
 fn tree_file_row(
@@ -3144,5 +3190,66 @@ mod tests {
         let (top, _, bottom) = changes_split_rects(available, 0.99);
         assert!((top.height() - (usable - CHANGES_SECTION_MIN)).abs() < 0.1);
         assert!((bottom.height() - CHANGES_SECTION_MIN).abs() < 0.1);
+    }
+
+    fn listed<'a>(change: &'a FileChange, area: Area) -> ListedChange<'a> {
+        ListedChange { change, area }
+    }
+
+    #[test]
+    fn folder_double_click_stages_or_unstages_every_file_and_revert_skips_staged() {
+        let modified = FileChange {
+            path: "src/a.rs".into(),
+            old_path: None,
+            kind: ChangeKind::Modified,
+        };
+        let conflict = FileChange {
+            path: "src/b.rs".into(),
+            old_path: None,
+            kind: ChangeKind::Conflicted,
+        };
+        let untracked = FileChange {
+            path: "src/c.rs".into(),
+            old_path: None,
+            kind: ChangeKind::Untracked,
+        };
+        let unstaged = [
+            listed(&modified, Area::Unstaged),
+            listed(&conflict, Area::Conflicted),
+            listed(&untracked, Area::Unstaged),
+        ];
+        assert!(matches!(
+            folder_index_action(&unstaged),
+            Some(Action::Stage(ref paths))
+                if paths == &["src/a.rs".to_string(), "src/c.rs".to_string()]
+        ));
+        assert_eq!(
+            folder_discard_changes(&unstaged),
+            vec![modified.clone(), untracked.clone()]
+        );
+
+        let staged_a = FileChange {
+            path: "src/a.rs".into(),
+            old_path: None,
+            kind: ChangeKind::Modified,
+        };
+        let staged_b = FileChange {
+            path: "src/nested/b.rs".into(),
+            old_path: None,
+            kind: ChangeKind::Deleted,
+        };
+        let staged = [
+            listed(&staged_a, Area::Staged),
+            listed(&staged_b, Area::Staged),
+        ];
+        assert!(matches!(
+            folder_index_action(&staged),
+            Some(Action::Unstage(ref paths))
+                if paths == &["src/a.rs".to_string(), "src/nested/b.rs".to_string()]
+        ));
+        assert!(folder_discard_changes(&staged).is_empty());
+
+        let only_conflict = [listed(&conflict, Area::Conflicted)];
+        assert!(folder_index_action(&only_conflict).is_none());
     }
 }

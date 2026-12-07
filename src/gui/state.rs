@@ -20,6 +20,15 @@ pub struct AppState {
     pub preferences: Preferences,
 }
 
+/// 本地更改里文件的排列方式，对应 View as Tree / List / Combined List。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum ChangesLayout {
+    List,
+    #[default]
+    Tree,
+    Combined,
+}
+
 /// 设置窗口里除语言和外观以外的选项。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -38,6 +47,8 @@ pub struct Preferences {
     pub syntax_highlighting: bool,
     /// 「在终端中打开」使用的程序；为空时使用系统默认终端。
     pub terminal: String,
+    /// 本地更改的文件排列方式。未保存过时使用树状。
+    pub changes_layout: ChangesLayout,
 }
 
 impl Default for Preferences {
@@ -51,6 +62,7 @@ impl Default for Preferences {
             wrap_lines: false,
             syntax_highlighting: true,
             terminal: String::new(),
+            changes_layout: ChangesLayout::Tree,
         }
     }
 }
@@ -107,5 +119,25 @@ impl AppState {
         self.recent_messages.retain(|existing| existing != message);
         self.recent_messages.insert(0, message.to_string());
         self.recent_messages.truncate(MAX_RECENT_MESSAGES);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn changes_layout_defaults_to_tree_and_survives_restart() {
+        assert_eq!(Preferences::default().changes_layout, ChangesLayout::Tree);
+
+        let mut state = AppState::default();
+        state.preferences.changes_layout = ChangesLayout::List;
+        let restored: AppState =
+            serde_json::from_str(&serde_json::to_string(&state).unwrap()).unwrap();
+        assert_eq!(restored.preferences.changes_layout, ChangesLayout::List);
+
+        let legacy = r#"{"preferences":{"restore_tabs":true}}"#;
+        let restored: AppState = serde_json::from_str(legacy).unwrap();
+        assert_eq!(restored.preferences.changes_layout, ChangesLayout::Tree);
     }
 }
