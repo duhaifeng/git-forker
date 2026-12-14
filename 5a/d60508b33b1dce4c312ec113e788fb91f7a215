@@ -1,0 +1,89 @@
+src/gui/settings.rs
+  s_782c99c69e6523::t_fc72d5eba0cb03 466
+  s_782c99c69e6523::t_4ca165d0020166 194
+  s_782c99c69e6523::t_1ded013e431c99 14
+  s_782c99c69e6523::t_aa5e9739a732c1 549
+src/gui/mod.rs
+  s_782c99c69e6523::t_7301151935153c 1067-1070
+  s_782c99c69e6523::t_a36f7beb53a23a 1252
+  s_54bf955f25b18d::t_db8e20b2c582ac 911-928
+  s_54bf955f25b18d::t_f0ab861401cec2 909,1108,1110,1118-1122,1125
+  s_54bf955f25b18d::t_214827b54006bd 1202-1213,1215-1222,1224-1238
+  s_54bf955f25b18d::t_36c628d2ca7e97 953-955
+  s_54bf955f25b18d::t_ab2b2d3f0a24ac 1214
+  s_54bf955f25b18d::t_da183b6ab2dd69 772-777,785-786,817-828,830-836,839,867-869,896-908
+  s_54bf955f25b18d::t_ebb94601ef3c34 118
+  s_54bf955f25b18d::t_e9af6312855edc 1058,1060,1062,1074-1078
+  s_54bf955f25b18d::t_c4cd5ca7210c14 27
+  s_54bf955f25b18d::t_0f4e48468c65b8 778-782,787
+  s_54bf955f25b18d::t_f0d114f5f2087a 90-91
+  s_54bf955f25b18d::t_6616efc0796b14 788-791
+  s_54bf955f25b18d::t_fb82fdcc02dbfd 1135-1138
+  s_54bf955f25b18d::t_987779bb6f90ef 1223
+src/gui/tab.rs
+  s_54bf955f25b18d::t_77f182c3f1a590 1375,1377
+  s_54bf955f25b18d::t_f14bb421a70f1f 1580
+  s_54bf955f25b18d::t_a2341cb6f5a3cb 1563
+  s_54bf955f25b18d::t_93fd7259bf84f0 1660-1663
+  s_54bf955f25b18d::t_5fd3b6c951687d 2845-2846
+  s_54bf955f25b18d::t_6ad15d17e2ced2 1604
+  s_54bf955f25b18d::t_ae3be03640597a 2869-2870,2873,2876-2878,2880
+  s_54bf955f25b18d::t_170d2aa94b40d0 25
+  s_54bf955f25b18d::t_4afe2fbd87d0c8 2820,2823
+  s_54bf955f25b18d::t_867589bf2ca479 1408-1410
+  s_54bf955f25b18d::t_e4cc060420480d 1557,1559,1561,1564-1568
+  s_54bf955f25b18d::t_1ab27c07ea7e65 1363
+  s_54bf955f25b18d::t_dbf2d3d1813c6b 1406-1407
+  s_54bf955f25b18d::t_091213cd4b3db4 1146-1147
+  s_54bf955f25b18d::t_dc9ed4bb46040e 1128
+src/gui/theme.rs
+  s_782c99c69e6523::t_a168bb83bf68e7 7-20,23,25,29,32,34,41,43,47,50,52,56,58-62,64,66-141,174-178,181-182,185,196-200,202-204,227-244,254-268,270
+  s_782c99c69e6523::t_b9dcb50be45a16 269
+src/gui/tab/details.rs
+  s_54bf955f25b18d::t_ed7dac81f4975d 12
+  s_54bf955f25b18d::t_ba9b411e3d208c 185-189
+  s_54bf955f25b18d::t_53c2d8d7a367e2 8
+  s_54bf955f25b18d::t_582c44972ceed7 158-159,161
+  s_54bf955f25b18d::t_65959cc8bfa72f 48-49
+src/gui/widgets.rs
+  s_54bf955f25b18d::t_88731e052804da 328
+  s_54bf955f25b18d::t_5226bb510ec4f6 320-327,329-334
+src/gui/dialogs.rs
+  s_782c99c69e6523::t_ddee6b9a6adaa1 180,195,197,200
+  s_782c99c69e6523::t_03cfe39ffd95d3 350
+src/gui/icons.rs
+  s_782c99c69e6523::t_84d38b5a60757e 265,267,269
+src/gui/state.rs
+  s_54bf955f25b18d::t_b2da5ff39ec3df 21-22
+  s_54bf955f25b18d::t_c23e9e04a8d1f1 287-288
+  s_54bf955f25b18d::t_76c562b9acbdca 245-286,289-290
+  s_54bf955f25b18d::t_d9e2f602f50dd1 72-166
+  s_54bf955f25b18d::t_38349bc59dc162 211-215
+src/gui/tab/history.rs
+  s_54bf955f25b18d::t_f8c47b8019db8b 5
+  s_54bf955f25b18d::t_4a8af30a1bc169 10,12,14,17-22
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "5ad60508b33b1dce4c312ec113e788fb91f7a215",
+  "prompts": {},
+  "sessions": {
+    "s_54bf955f25b18d": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "3fcdf703-c254-46ef-b318-fc531afaa6de",
+        "model": "grok-4.7"
+      },
+      "human_author": "duhaifeng <duhaifeng@jd.com>"
+    },
+    "s_782c99c69e6523": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "f1191ae9-e3ae-4f4f-9f70-c3901029232b",
+        "model": "default"
+      },
+      "human_author": "duhaifeng <duhaifeng@jd.com>"
+    }
+  }
+}
