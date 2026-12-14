@@ -1,0 +1,51 @@
+src/gui/state.rs
+  s_54bf955f25b18d::t_12f277c9ce35f4 21
+  s_54bf955f25b18d::t_6600efcc216e4c 72-73
+src/gui/icons.rs
+  s_54bf955f25b18d::t_da0fd9fee99dbf 96
+  s_54bf955f25b18d::t_146edb148c7590 56
+src/gui/tab.rs
+  s_54bf955f25b18d::t_79921ab755951f 1129-1130,1135-1138,1140-1141,1143
+  s_54bf955f25b18d::t_ca5d56b215ca37 1583-1605
+  s_54bf955f25b18d::t_a3632524a2357b 2885
+  s_54bf955f25b18d::t_d51076f418279b 1369-1371,1373-1377
+  s_54bf955f25b18d::t_14cb3509d2ac62 1570-1577
+  s_54bf955f25b18d::t_0825dcd982946d 1557-1560
+  s_54bf955f25b18d::t_48716e52fca6f3 2849-2859
+  s_54bf955f25b18d::t_19f11fce22025e 1378
+  s_54bf955f25b18d::t_7b0370a20a2c32 1561-1563,1565-1569
+src/gui/tab/details.rs
+  s_54bf955f25b18d::t_5f27160bb75b1a 159-161,163-168
+  s_54bf955f25b18d::t_4bb64e15a8a164 169
+src/gui/widgets.rs
+  s_54bf955f25b18d::t_0c1e530d8b0230 339-340,343-345,350-368
+  s_54bf955f25b18d::t_0d00c921cfd46a 321-338,341-342,346-349,369-379,389
+src/gui/tab/sidebar.rs
+  s_54bf955f25b18d::t_5a6046be910320 9
+  s_54bf955f25b18d::t_325dbfccca5a71 168
+src/gui/tab/history.rs
+  s_54bf955f25b18d::t_4d0a2164b6f04f 12-14,16-21
+  s_54bf955f25b18d::t_7ea551bd8a410b 10,23-28
+  s_54bf955f25b18d::t_8ef7b09cbdd4f9 37-43
+src/gui/mod.rs
+  s_54bf955f25b18d::t_41c520d6022a71 852-859,862,864,870,876
+  s_54bf955f25b18d::t_95666f1a1ddef3 760
+  s_54bf955f25b18d::t_f00d7fce8cbf94 1067-1069,1071-1076
+  s_54bf955f25b18d::t_6b29dbe610219b 1121-1123,1125-1130
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "9903141ecc30a140dfc83d3c5a22c02d511c55c4",
+  "prompts": {},
+  "sessions": {
+    "s_54bf955f25b18d": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "3fcdf703-c254-46ef-b318-fc531afaa6de",
+        "model": "grok-4.7"
+      },
+      "human_author": "duhaifeng <duhaifeng@jd.com>"
+    }
+  }
+}
