@@ -53,6 +53,7 @@ pub enum Icon {
     Terminal,
     History,
     ListTree,
+    Grip,
 }
 
 impl Icon {
@@ -92,6 +93,7 @@ impl Icon {
             Icon::Terminal => Lucide::SquareTerminal,
             Icon::History => Lucide::History,
             Icon::ListTree => Lucide::ListTree,
+            Icon::Grip => Lucide::GripVertical,
         }
     }
 

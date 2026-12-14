@@ -1126,27 +1126,21 @@ impl RepoTab {
     // ---- 界面 ----
 
     pub fn main(&mut self, ui: &mut Ui, panes: &mut PaneSizes) {
-        let Some(data) = self.data.take() else {
-            if self.is_loading() {
-                ui.centered_and_justified(|ui| {
-                    ui.horizontal(|ui| {
-                        ui.spinner();
-                        ui.label(tr!("正在读取仓库…"));
-                    });
-                });
-                return;
-            }
+        let data = self.data.take();
+        if data.is_none() && !self.is_loading() {
             ui.centered_and_justified(|ui| {
                 ui.label(self.error.as_deref().unwrap_or(tr!("无法读取仓库")));
             });
             return;
-        };
-        self.operation_banner(ui, &data);
-        match self.view {
-            View::LocalChanges => self.changes_view(ui, &data, panes),
-            View::History => self.history_view(ui, &data, panes),
         }
-        self.data = Some(data);
+        if let Some(data) = data.as_ref() {
+            self.operation_banner(ui, data);
+        }
+        match self.view {
+            View::LocalChanges => self.changes_view(ui, data.as_ref(), panes),
+            View::History => self.history_view(ui, data.as_ref(), panes),
+        }
+        self.data = data;
     }
 
     fn operation_banner(&mut self, ui: &mut Ui, data: &TabData) {
@@ -1372,10 +1366,16 @@ impl RepoTab {
                 return;
             }
         };
-        let shown = egui::Panel::left("tree-files")
+        let width = PaneSizes::restored(panes.tree, 340.0);
+        widgets::apply_saved_width(ui, "tree-files", width);
+        let mut panel = egui::Panel::left("tree-files")
             .resizable(true)
-            .default_size(PaneSizes::restored(panes.tree, 340.0))
-            .show(ui, |ui| {
+            .default_size(width);
+        if !widgets::pane_resize_busy(ui, "tree-files") {
+            panel = panel.max_size(width);
+        }
+        let shown = panel.show(ui, |ui| {
+                widgets::fill_allocated_width(ui);
                 ui.add(
                     egui::TextEdit::singleline(&mut self.tree_filter)
                         .hint_text(Icon::Search.with(tr!("过滤文件")))
@@ -1554,27 +1554,55 @@ impl RepoTab {
 
     // ---- 本地更改 ----
 
-    fn changes_view(&mut self, ui: &mut Ui, data: &TabData, panes: &mut PaneSizes) {
-        self.discard_selected_on_delete(ui, data);
-        let shown = egui::Panel::left("changes-files")
+    fn changes_view(&mut self, ui: &mut Ui, data: Option<&TabData>, panes: &mut PaneSizes) {
+        if let Some(data) = data {
+            self.discard_selected_on_delete(ui, data);
+        }
+        let width = PaneSizes::restored(panes.changes, 360.0);
+        widgets::apply_saved_width(ui, "changes-files", width);
+        let mut panel = egui::Panel::left("changes-files")
             .resizable(true)
-            .default_size(PaneSizes::restored(panes.changes, 360.0))
-            .min_size(260.0)
-            .show(ui, |ui| self.change_lists(ui, data, panes));
+            .default_size(width)
+            .min_size(260.0);
+        if !widgets::pane_resize_busy(ui, "changes-files") {
+            panel = panel.max_size(width.max(260.0));
+        }
+        let shown = panel.show(ui, |ui| {
+            widgets::fill_allocated_width(ui);
+            if let Some(data) = data {
+                self.change_lists(ui, data, panes);
+            } else {
+                self.loading_change_lists(ui, panes);
+            }
+        });
         if let Some(size) =
             widgets::released_pane_size(ui, "changes-files", shown.response.rect.width())
         {
             panes.changes = size;
         }
-        egui::Panel::bottom("commit-box")
-            .resizable(false)
-            .frame(
-                egui::Frame::new()
-                    .fill(ui.visuals().panel_fill)
-                    .inner_margin(egui::Margin::symmetric(10, 8)),
-            )
-            .show(ui, |ui| self.commit_box(ui, data));
-        egui::CentralPanel::default().show(ui, |ui| self.change_diff_view(ui));
+        if let Some(data) = data {
+            egui::Panel::bottom("commit-box")
+                .resizable(false)
+                .frame(
+                    egui::Frame::new()
+                        .fill(ui.visuals().panel_fill)
+                        .inner_margin(egui::Margin::symmetric(10, 8)),
+                )
+                .show(ui, |ui| self.commit_box(ui, data));
+            egui::CentralPanel::default().show(ui, |ui| self.change_diff_view(ui));
+        } else {
+            egui::CentralPanel::default().show(ui, widgets::paint_loading);
+        }
+    }
+
+    /// 仓库数据还没到时，未暂存和已暂存的分割条先停在全局比例上。
+    fn loading_change_lists(&mut self, ui: &mut Ui, panes: &mut PaneSizes) {
+        let available = ui.available_rect_before_wrap();
+        let ratio = changes_split_ratio(ui, panes.changes_split());
+        let (_, handle, _) = changes_split_rects(available, ratio);
+        if let Some(ratio) = paint_changes_split(ui, available, handle, panes.changes_split()) {
+            panes.changes_split = ratio;
+        }
     }
 
     fn change_lists(&mut self, ui: &mut Ui, data: &TabData, panes: &mut PaneSizes) {
@@ -2818,10 +2846,17 @@ fn fuzzy_match(text: &str, query: &str) -> bool {
 }
 
 fn changes_split_ratio(ui: &Ui, saved: f32) -> f32 {
-    ui.data_mut(|data| {
-        data.get_persisted(egui::Id::unique("changes-split"))
-            .unwrap_or(saved)
-    })
+    let id = egui::Id::unique("changes-split");
+    let busy = ui
+        .ctx()
+        .read_response(egui::Id::unique("changes-split-handle"))
+        .is_some_and(|response| response.dragged() || response.drag_stopped());
+    if busy {
+        ui.data_mut(|data| data.get_persisted(id).unwrap_or(saved))
+    } else {
+        ui.data_mut(|data| data.insert_persisted(id, saved));
+        saved
+    }
 }
 
 /// 把可用高度分成未暂存、分割条、已暂存三段。比例超出范围时仍保证两侧都留有最小高度。
@@ -2847,7 +2882,7 @@ fn paint_changes_split(ui: &Ui, available: Rect, handle: Rect, saved: f32) -> Op
     let response = ui
         .interact(
             handle,
-            ui.scope_id().with("changes-split-handle"),
+            egui::Id::unique("changes-split-handle"),
             egui::Sense::DRAG,
         )
         .on_hover_and_drag_cursor(egui::CursorIcon::ResizeVertical);

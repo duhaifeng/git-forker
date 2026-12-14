@@ -7,14 +7,25 @@ use crate::gui::theme;
 use crate::gui::widgets::{self, ROW_HEIGHT};
 
 impl RepoTab {
-    pub(super) fn history_view(&mut self, ui: &mut Ui, data: &TabData, panes: &mut PaneSizes) {
+    pub(super) fn history_view(&mut self, ui: &mut Ui, data: Option<&TabData>, panes: &mut PaneSizes) {
         if self.show_details {
-            let shown = egui::Panel::bottom("details-pane")
+            let height = panes.details_height(ui.available_height());
+            widgets::apply_saved_height(ui, "details-pane", height);
+            let mut panel = egui::Panel::bottom("details-pane")
                 .resizable(true)
-                .default_size(panes.details_height(ui.available_height()))
-                .min_size(140.0)
+                .default_size(height)
+                .min_size(140.0);
+            if !widgets::pane_resize_busy(ui, "details-pane") {
+                panel = panel.max_size(height.max(140.0));
+            }
+            let shown = panel
                 .frame(egui::Frame::new().fill(ui.visuals().panel_fill))
-                .show(ui, |ui| self.details_pane(ui, data, panes));
+                .show(ui, |ui| {
+                    widgets::fill_allocated_height(ui);
+                    if let Some(data) = data {
+                        self.details_pane(ui, data, panes);
+                    }
+                });
             if let Some(size) =
                 widgets::released_pane_size(ui, "details-pane", shown.response.rect.height())
             {
@@ -23,7 +34,13 @@ impl RepoTab {
         }
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(ui.visuals().panel_fill))
-            .show(ui, |ui| self.history_list(ui, data));
+            .show(ui, |ui| {
+                if let Some(data) = data {
+                    self.history_list(ui, data);
+                } else {
+                    widgets::paint_loading(ui);
+                }
+            });
     }
 
     /// 搜索框里的条件匹配到的提交下标。

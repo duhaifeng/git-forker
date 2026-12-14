@@ -18,7 +18,7 @@ pub struct AppState {
     pub language: Language,
     pub appearance: Appearance,
     pub preferences: Preferences,
-    /// 可拖动区域的尺寸。下次启动时作为各面板的初始大小。
+    /// 所有仓库共用的一套面板尺寸。拖动任一仓库的分割条都会改这一份。
     pub panes: PaneSizes,
 }
 
@@ -69,7 +69,8 @@ impl Default for Preferences {
     }
 }
 
-/// 用户拖过的面板尺寸。缺省值与界面里原来的默认宽度一致。
+/// 用户拖过的面板尺寸，全局只有一份，不按仓库分开记。
+/// 缺省值与界面里原来的默认宽度一致。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct PaneSizes {

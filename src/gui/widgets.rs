@@ -318,6 +318,65 @@ pub fn paint_clipped_text(
     painter.text(pos, align, text, font, color);
 }
 
+fn pane_resize_id(ui: &Ui, salt: &str) -> egui::Id {
+    ui.scope_id().with(salt).with("__resize")
+}
+
+/// 上一帧这根分割条正在被拖，或刚刚松开。这时不要用保存的尺寸覆盖它。
+pub fn pane_resize_busy(ui: &Ui, salt: &str) -> bool {
+    ui.ctx()
+        .read_response(pane_resize_id(ui, salt))
+        .is_some_and(|response| response.dragged() || response.drag_stopped())
+}
+
+/// 把全局尺寸写进面板状态。正在拖动时不写，避免把拖动弹回去。
+fn apply_saved_span(ui: &Ui, salt: &str, size: f32, axis: usize) {
+    if !size.is_finite() || size < 1.0 || pane_resize_busy(ui, salt) {
+        return;
+    }
+    let id = ui.scope_id().with(salt);
+    ui.data_mut(|data| {
+        let existing = data.get_persisted::<egui::PanelState>(id);
+        if existing.is_some_and(|state| (state.outer_rect.size()[axis] - size).abs() < 0.5) {
+            return;
+        }
+        let mut rect = existing
+            .map(|state| state.outer_rect)
+            .unwrap_or_else(|| Rect::from_min_size(Pos2::ZERO, Vec2::splat(size)));
+        let mut new_size = rect.size();
+        new_size[axis] = size;
+        rect = Rect::from_min_size(rect.min, new_size);
+        data.insert_persisted(id, egui::PanelState { outer_rect: rect });
+    });
+}
+
+/// 内容至少占满面板已经分到的宽度。否则只有一行标题时，分割条会缩回最小宽度。
+pub fn fill_allocated_width(ui: &mut Ui) {
+    ui.set_min_width(ui.available_width());
+}
+
+/// 内容至少占满面板已经分到的高度。
+pub fn fill_allocated_height(ui: &mut Ui) {
+    ui.set_min_height(ui.available_height());
+}
+
+pub fn paint_loading(ui: &mut Ui) {
+    ui.centered_and_justified(|ui| {
+        ui.horizontal(|ui| {
+            ui.spinner();
+            ui.label(tr!("正在读取仓库…"));
+        });
+    });
+}
+
+pub fn apply_saved_width(ui: &Ui, salt: &str, width: f32) {
+    apply_saved_span(ui, salt, width, 0);
+}
+
+pub fn apply_saved_height(ui: &Ui, salt: &str, height: f32) {
+    apply_saved_span(ui, salt, height, 1);
+}
+
 /// 上一帧松开了这个面板的分割条时，返回松开后的外尺寸。
 ///
 /// 拖动过程中不记，避免每一帧都落盘；窗口被挤窄时分割条没有被拖过，也不会覆盖用户定好的尺寸。
@@ -325,10 +384,9 @@ pub fn released_pane_size(ui: &Ui, salt: &str, size: f32) -> Option<f32> {
     if !size.is_finite() || size < 1.0 {
         return None;
     }
-    let resize_id = ui.scope_id().with(salt).with("__resize");
     let stopped = ui
         .ctx()
-        .read_response(resize_id)
+        .read_response(pane_resize_id(ui, salt))
         .is_some_and(|response| response.drag_stopped());
     stopped.then_some(size)
 }

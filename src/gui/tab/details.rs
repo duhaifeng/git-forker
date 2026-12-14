@@ -156,11 +156,17 @@ impl RepoTab {
     }
 
     fn commit_changes(&mut self, ui: &mut Ui, details: &CommitDetails, panes: &mut PaneSizes) {
-        let shown = egui::Panel::left("details-files")
+        let width = PaneSizes::restored(panes.commit_files, 300.0);
+        widgets::apply_saved_width(ui, "details-files", width);
+        let mut panel = egui::Panel::left("details-files")
             .resizable(true)
-            .default_size(PaneSizes::restored(panes.commit_files, 300.0))
-            .min_size(200.0)
-            .show(ui, |ui| {
+            .default_size(width)
+            .min_size(200.0);
+        if !widgets::pane_resize_busy(ui, "details-files") {
+            panel = panel.max_size(width.max(200.0));
+        }
+        let shown = panel.show(ui, |ui| {
+                widgets::fill_allocated_width(ui);
                 ui.add_space(4.0);
                 ui.label(
                     RichText::new(tr!("{count} 个文件", count = details.files.len()))

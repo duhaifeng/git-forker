@@ -6,6 +6,7 @@ use super::{Action, RepoTab, SidebarMode, TabData, TabRequest, View};
 use crate::gui::dialogs::{Dialog, LocalChanges, MergeMode};
 use crate::gui::icons::{self, Icon};
 use crate::gui::theme;
+use crate::gui::widgets;
 
 const ROW_HEIGHT: f32 = 24.0;
 const INDENT: f32 = 14.0;
@@ -164,6 +165,7 @@ impl<'a> Row<'a> {
 
 impl RepoTab {
     pub fn sidebar(&mut self, ui: &mut Ui) {
+        widgets::fill_allocated_width(ui);
         let Some(data) = self.data.take() else {
             if self.is_loading() {
                 ui.add_space(12.0);

@@ -757,6 +757,7 @@ impl App {
 
     /// 最左侧的仓库管理器侧栏。
     fn manager_panel(&mut self, ui: &mut egui::Ui) {
+        widgets::fill_allocated_width(ui);
         ui.add_space(if MAC { 40.0 } else { 10.0 });
         ui.add(
             egui::TextEdit::singleline(&mut self.manager_filter)
@@ -848,25 +849,31 @@ impl App {
                     } else {
                         ui.visuals().weak_text_color()
                     };
+                    let weak = ui.visuals().weak_text_color();
+                    icons::paint(
+                        ui.painter(),
+                        pos2(rect.left() + 12.0, rect.center().y),
+                        12.0,
+                        Icon::Grip,
+                        weak,
+                    );
                     if dirty {
                         ui.painter().circle_filled(
-                            pos2(rect.left() + 12.0, rect.center().y),
+                            pos2(rect.left() + 26.0, rect.center().y),
                             3.5,
-                            ui.visuals().weak_text_color(),
+                            weak,
                         );
                     }
                     ui.painter()
                         .with_clip_rect(rect.shrink2(vec2(6.0, 0.0)))
                         .text(
-                            pos2(rect.left() + 24.0, rect.center().y),
+                            pos2(rect.left() + 36.0, rect.center().y),
                             Align2::LEFT_CENTER,
                             &name,
                             FontId::proportional(13.5),
                             color,
                         );
-                    let response = response
-                        .on_hover_text(&display)
-                        .on_hover_cursor(egui::CursorIcon::Grab);
+                    let response = response.on_hover_text(&display);
                     if response.clicked() && exists {
                         open = Some(path.clone());
                     }
@@ -1057,10 +1064,16 @@ impl eframe::App for App {
         let manager_visible = self.show_manager || self.active.is_none();
         let mut panes = self.state.panes.clone();
         if manager_visible {
-            let shown = egui::Panel::left("repository-manager")
+            let width = PaneSizes::restored(panes.repositories, 220.0);
+            widgets::apply_saved_width(ui, "repository-manager", width);
+            let mut panel = egui::Panel::left("repository-manager")
                 .resizable(true)
-                .default_size(PaneSizes::restored(panes.repositories, 220.0))
-                .min_size(170.0)
+                .default_size(width)
+                .min_size(170.0);
+            if !widgets::pane_resize_busy(ui, "repository-manager") {
+                panel = panel.max_size(width.max(170.0));
+            }
+            let shown = panel
                 .frame(
                     egui::Frame::new()
                         .fill(theme::manager_fill(dark))
@@ -1105,10 +1118,16 @@ impl eframe::App for App {
                         tab.status_bar(ui);
                     });
                 }
-                let shown = egui::Panel::left("sidebar")
+                let width = PaneSizes::restored(panes.sidebar, 250.0);
+                widgets::apply_saved_width(ui, "sidebar", width);
+                let mut panel = egui::Panel::left("sidebar")
                     .resizable(true)
-                    .default_size(PaneSizes::restored(panes.sidebar, 250.0))
-                    .min_size(190.0)
+                    .default_size(width)
+                    .min_size(190.0);
+                if !widgets::pane_resize_busy(ui, "sidebar") {
+                    panel = panel.max_size(width.max(190.0));
+                }
+                let shown = panel
                     .frame(
                         egui::Frame::new()
                             .fill(ui.visuals().panel_fill)
