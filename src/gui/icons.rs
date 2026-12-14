@@ -262,11 +262,11 @@ pub fn circle_plus_button(ui: &mut Ui, tooltip: &str) -> egui::Response {
     let diameter = 24.0;
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(diameter), Sense::click());
     let fill = if response.is_pointer_button_down_on() {
-        Color32::from_rgb(0, 112, 230)
+        super::theme::accent_pressed()
     } else if response.hovered() {
-        Color32::from_rgb(48, 152, 255)
+        super::theme::accent_hovered()
     } else {
-        Color32::from_rgb(10, 132, 255)
+        super::theme::accent()
     };
     ui.painter()
         .circle_filled(rect.center(), diameter / 2.0, fill);

@@ -11,13 +11,13 @@ use git_forker::{git_output, git_program, set_git_program, tr};
 use super::icons::{self, Icon};
 use super::platform;
 use super::state::{AppState, Appearance};
+use super::theme;
 
 const WIDTH: f32 = 640.0;
 const HEIGHT: f32 = 440.0;
 /// 左侧标签列的宽度，标签右对齐到这条线。
 const LABEL_WIDTH: f32 = 160.0;
 const FIELD_WIDTH: f32 = 280.0;
-const ACCENT: Color32 = Color32::from_rgb(10, 132, 255);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Page {
@@ -191,7 +191,7 @@ impl SettingsWindow {
                         .rect_filled(rect, 8.0, visuals.widgets.hovered.weak_bg_fill);
                 }
                 let (icon_color, text_color) = if selected {
-                    (ACCENT, visuals.strong_text_color())
+                    (theme::accent(), visuals.strong_text_color())
                 } else {
                     (visuals.text_color(), visuals.text_color())
                 };
@@ -463,7 +463,7 @@ fn appearance_picker(ui: &mut Ui, value: &mut Appearance) {
         let selected = *value == option;
         let visuals = ui.visuals();
         let stroke = if selected {
-            Stroke::new(2.5, ACCENT)
+            Stroke::new(2.5, theme::accent())
         } else if response.hovered() {
             Stroke::new(1.0, visuals.weak_text_color())
         } else {
@@ -546,7 +546,7 @@ fn paint_thumbnail(painter: &Painter, rect: Rect, appearance: Appearance) {
         painter.rect_filled(
             Rect::from_min_size(pos2(rect.left() + 4.0, rect.top() + 18.0), vec2(18.0, 5.0)),
             2.5,
-            ACCENT,
+            theme::accent(),
         );
         for (index, width) in [48.0, 38.0, 52.0, 30.0].into_iter().enumerate() {
             let top = rect.top() + 19.0 + index as f32 * 9.0;

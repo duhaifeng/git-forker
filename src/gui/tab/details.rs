@@ -5,10 +5,11 @@ use git_forker::{CommitDetails, Person, Repo};
 use super::{Action, DetailsTab, RepoTab, TabData, file_row, split_message};
 use crate::gui::diff_view::{self, DiffMode, DiffViewOptions};
 use crate::gui::icons::{self, Icon};
+use crate::gui::state::PaneSizes;
 use crate::gui::widgets;
 
 impl RepoTab {
-    pub(super) fn details_pane(&mut self, ui: &mut Ui, data: &TabData) {
+    pub(super) fn details_pane(&mut self, ui: &mut Ui, data: &TabData, panes: &mut PaneSizes) {
         ui.add_space(4.0);
         ui.horizontal(|ui| {
             ui.add_space(8.0);
@@ -44,8 +45,8 @@ impl RepoTab {
         };
         match self.details_tab {
             DetailsTab::Commit => self.commit_summary(ui, data, &details),
-            DetailsTab::Changes => self.commit_changes(ui, &details),
-            DetailsTab::Tree => self.tree_view(ui),
+            DetailsTab::Changes => self.commit_changes(ui, &details, panes),
+            DetailsTab::Tree => self.tree_view(ui, panes),
         }
     }
 
@@ -154,10 +155,10 @@ impl RepoTab {
             });
     }
 
-    fn commit_changes(&mut self, ui: &mut Ui, details: &CommitDetails) {
-        egui::Panel::left("details-files")
+    fn commit_changes(&mut self, ui: &mut Ui, details: &CommitDetails, panes: &mut PaneSizes) {
+        let shown = egui::Panel::left("details-files")
             .resizable(true)
-            .default_size(300.0)
+            .default_size(PaneSizes::restored(panes.commit_files, 300.0))
             .min_size(200.0)
             .show(ui, |ui| {
                 ui.add_space(4.0);
@@ -181,6 +182,11 @@ impl RepoTab {
                         }
                     });
             });
+        if let Some(size) =
+            widgets::released_pane_size(ui, "details-files", shown.response.rect.width())
+        {
+            panes.commit_files = size;
+        }
         egui::CentralPanel::default().show(ui, |ui| match self.details_diff.as_ref() {
             Some(Ok(diff)) => {
                 let diff = diff.clone();

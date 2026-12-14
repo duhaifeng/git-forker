@@ -22,7 +22,7 @@ use super::dialogs::{Dialog, DialogContext, LocalChanges, MergeMode, Outcome, Re
 use super::diff_view::{self, DiffMode, DiffRequest, DiffSelection, DiffViewOptions, HunkOp};
 use super::icons::{self, Icon};
 use super::platform;
-use super::state::{ChangesLayout, Preferences};
+use super::state::{ChangesLayout, PaneSizes, Preferences};
 use super::widgets::{self, LANE_WIDTH};
 
 /// 提交图最多显示的泳道数，超过部分被裁掉。
@@ -1125,7 +1125,7 @@ impl RepoTab {
 
     // ---- 界面 ----
 
-    pub fn main(&mut self, ui: &mut Ui) {
+    pub fn main(&mut self, ui: &mut Ui, panes: &mut PaneSizes) {
         let Some(data) = self.data.take() else {
             if self.is_loading() {
                 ui.centered_and_justified(|ui| {
@@ -1143,8 +1143,8 @@ impl RepoTab {
         };
         self.operation_banner(ui, &data);
         match self.view {
-            View::LocalChanges => self.changes_view(ui, &data),
-            View::History => self.history_view(ui, &data),
+            View::LocalChanges => self.changes_view(ui, &data, panes),
+            View::History => self.history_view(ui, &data, panes),
         }
         self.data = Some(data);
     }
@@ -1360,7 +1360,7 @@ impl RepoTab {
         }
     }
 
-    fn tree_view(&mut self, ui: &mut Ui) {
+    fn tree_view(&mut self, ui: &mut Ui, panes: &mut PaneSizes) {
         let Some((_, files)) = &self.tree_files else {
             ui.weak(tr!("选择一个提交查看文件树"));
             return;
@@ -1372,9 +1372,9 @@ impl RepoTab {
                 return;
             }
         };
-        egui::Panel::left("tree-files")
+        let shown = egui::Panel::left("tree-files")
             .resizable(true)
-            .default_size(340.0)
+            .default_size(PaneSizes::restored(panes.tree, 340.0))
             .show(ui, |ui| {
                 ui.add(
                     egui::TextEdit::singleline(&mut self.tree_filter)
@@ -1403,6 +1403,11 @@ impl RepoTab {
                     ui.weak(tr!("文件过多，只列出了一部分"));
                 }
             });
+        if let Some(size) =
+            widgets::released_pane_size(ui, "tree-files", shown.response.rect.width())
+        {
+            panes.tree = size;
+        }
         egui::CentralPanel::default().show(ui, |ui| match &self.tree_content {
             None => {
                 ui.weak(tr!("选择一个文件"));
@@ -1549,13 +1554,18 @@ impl RepoTab {
 
     // ---- 本地更改 ----
 
-    fn changes_view(&mut self, ui: &mut Ui, data: &TabData) {
+    fn changes_view(&mut self, ui: &mut Ui, data: &TabData, panes: &mut PaneSizes) {
         self.discard_selected_on_delete(ui, data);
-        egui::Panel::left("changes-files")
+        let shown = egui::Panel::left("changes-files")
             .resizable(true)
-            .default_size(360.0)
+            .default_size(PaneSizes::restored(panes.changes, 360.0))
             .min_size(260.0)
-            .show(ui, |ui| self.change_lists(ui, data));
+            .show(ui, |ui| self.change_lists(ui, data, panes));
+        if let Some(size) =
+            widgets::released_pane_size(ui, "changes-files", shown.response.rect.width())
+        {
+            panes.changes = size;
+        }
         egui::Panel::bottom("commit-box")
             .resizable(false)
             .frame(
@@ -1567,7 +1577,7 @@ impl RepoTab {
         egui::CentralPanel::default().show(ui, |ui| self.change_diff_view(ui));
     }
 
-    fn change_lists(&mut self, ui: &mut Ui, data: &TabData) {
+    fn change_lists(&mut self, ui: &mut Ui, data: &TabData, panes: &mut PaneSizes) {
         ui.add(
             egui::TextEdit::singleline(&mut self.change_filter)
                 .hint_text(Icon::Search.with(tr!("过滤文件")))
@@ -1591,7 +1601,7 @@ impl RepoTab {
         }
 
         let available = ui.available_rect_before_wrap();
-        let ratio = changes_split_ratio(ui);
+        let ratio = changes_split_ratio(ui, panes.changes_split());
         let (top_rect, handle_rect, bottom_rect) = changes_split_rects(available, ratio);
         // 先占住整块区域，后面的子界面和分割条画在它上面，才能吃到点击。
         let _ = ui.allocate_rect(available, Sense::hover());
@@ -1647,7 +1657,10 @@ impl RepoTab {
             tr!("没有已暂存的更改"),
         );
 
-        paint_changes_split(ui, available, handle_rect);
+        if let Some(ratio) = paint_changes_split(ui, available, handle_rect, panes.changes_split())
+        {
+            panes.changes_split = ratio;
+        }
     }
 
     /// 选中未暂存文件时，Delete 键放弃它的改动。Mac 上标着 delete 的键是退格。
@@ -2804,10 +2817,10 @@ fn fuzzy_match(text: &str, query: &str) -> bool {
         .all(|wanted| chars.any(|c| c == wanted))
 }
 
-fn changes_split_ratio(ui: &Ui) -> f32 {
+fn changes_split_ratio(ui: &Ui, saved: f32) -> f32 {
     ui.data_mut(|data| {
         data.get_persisted(egui::Id::unique("changes-split"))
-            .unwrap_or(0.55)
+            .unwrap_or(saved)
     })
 }
 
@@ -2829,7 +2842,8 @@ fn changes_split_rects(available: Rect, ratio: f32) -> (Rect, Rect, Rect) {
     (top, handle, bottom)
 }
 
-fn paint_changes_split(ui: &Ui, available: Rect, handle: Rect) {
+/// 拖动分割条，松开后返回新的高度比例。
+fn paint_changes_split(ui: &Ui, available: Rect, handle: Rect, saved: f32) -> Option<f32> {
     let response = ui
         .interact(
             handle,
@@ -2852,13 +2866,18 @@ fn paint_changes_split(ui: &Ui, available: Rect, handle: Rect) {
         handle.center().y,
         egui::Stroke::new(if hot { 2.0 } else { 1.0 }, color),
     );
-    if response.dragged() {
+    let mut released = None;
+    if response.dragged() || response.drag_stopped() {
         let usable = (available.height() - handle.height()).max(1.0);
         let min_ratio = (CHANGES_SECTION_MIN / usable).min(0.5);
-        let ratio = (changes_split_ratio(ui) + response.drag_delta().y / usable)
+        let ratio = (changes_split_ratio(ui, saved) + response.drag_delta().y / usable)
             .clamp(min_ratio, 1.0 - min_ratio);
         ui.data_mut(|data| data.insert_persisted(egui::Id::unique("changes-split"), ratio));
+        if response.drag_stopped() {
+            released = Some(ratio);
+        }
     }
+    released
 }
 
 /// 按路径做成当前展开状态下看得见的树。目录里的文件数在同一次遍历里累计。

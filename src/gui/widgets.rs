@@ -317,3 +317,18 @@ pub fn paint_clipped_text(
     };
     painter.text(pos, align, text, font, color);
 }
+
+/// 上一帧松开了这个面板的分割条时，返回松开后的外尺寸。
+///
+/// 拖动过程中不记，避免每一帧都落盘；窗口被挤窄时分割条没有被拖过，也不会覆盖用户定好的尺寸。
+pub fn released_pane_size(ui: &Ui, salt: &str, size: f32) -> Option<f32> {
+    if !size.is_finite() || size < 1.0 {
+        return None;
+    }
+    let resize_id = ui.scope_id().with(salt).with("__resize");
+    let stopped = ui
+        .ctx()
+        .read_response(resize_id)
+        .is_some_and(|response| response.drag_stopped());
+    stopped.then_some(size)
+}

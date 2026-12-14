@@ -2,18 +2,24 @@ use eframe::egui::{self, Color32, FontId, Key, Rect, Sense, Ui, pos2, vec2};
 use git_forker::tr;
 
 use super::{Action, RepoTab, SearchKind, TabData};
+use crate::gui::state::PaneSizes;
 use crate::gui::theme;
 use crate::gui::widgets::{self, ROW_HEIGHT};
 
 impl RepoTab {
-    pub(super) fn history_view(&mut self, ui: &mut Ui, data: &TabData) {
+    pub(super) fn history_view(&mut self, ui: &mut Ui, data: &TabData, panes: &mut PaneSizes) {
         if self.show_details {
-            egui::Panel::bottom("details-pane")
+            let shown = egui::Panel::bottom("details-pane")
                 .resizable(true)
-                .default_size(ui.available_height() * 0.48)
+                .default_size(panes.details_height(ui.available_height()))
                 .min_size(140.0)
                 .frame(egui::Frame::new().fill(ui.visuals().panel_fill))
-                .show(ui, |ui| self.details_pane(ui, data));
+                .show(ui, |ui| self.details_pane(ui, data, panes));
+            if let Some(size) =
+                widgets::released_pane_size(ui, "details-pane", shown.response.rect.height())
+            {
+                panes.details = Some(size);
+            }
         }
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(ui.visuals().panel_fill))

@@ -24,7 +24,7 @@ use dialogs::{CloneDialog, CloneOutcome};
 use icons::Icon;
 use menu::{Command, Menu, MenuState};
 use settings::SettingsWindow;
-use state::{AppState, Appearance};
+use state::{AppState, Appearance, PaneSizes};
 use tab::{RepoTab, TabRequest};
 
 pub fn run(path: &Path) -> eframe::Result {
@@ -87,6 +87,8 @@ struct App {
     native_menu: Option<menu::NativeMenu>,
     was_focused: bool,
     dirty: bool,
+    /// 正在拖动排序的仓库，在完整列表里的下标。
+    repo_drag: Option<usize>,
 }
 
 impl App {
@@ -113,6 +115,7 @@ impl App {
             native_menu: Some(menu::NativeMenu::new(ctx)),
             was_focused: true,
             dirty: false,
+            repo_drag: None,
             state,
         };
         let restore = if app.state.preferences.restore_tabs {
@@ -766,8 +769,26 @@ impl App {
             .active
             .and_then(|index| self.tabs.get(index))
             .map(|tab| tab.root.clone());
+        if self
+            .repo_drag
+            .is_some_and(|index| index >= self.state.repositories.len())
+        {
+            self.repo_drag = None;
+        }
+        if self.repo_drag.is_some()
+            && ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape))
+        {
+            self.repo_drag = None;
+        }
         let mut open = None;
         let mut forget = None;
+        let mut rows = Vec::new();
+        let mut drag_release = false;
+        let mut pending_drop = None;
+        // 被拖的行如果被过滤掉，这一帧画不出来，就收不到 drag_stopped。松开鼠标一律结束拖动。
+        if self.repo_drag.is_some() && ui.input(|input| input.pointer.any_released()) {
+            drag_release = true;
+        }
         egui::ScrollArea::vertical()
             .auto_shrink(false)
             .max_height(ui.available_height() - 48.0)
@@ -793,13 +814,29 @@ impl App {
                         .tabs
                         .iter()
                         .any(|tab| &tab.root == path && tab.change_count() > 0);
-                    let (rect, response) =
-                        ui.allocate_exact_size(vec2(ui.available_width(), 26.0), Sense::click());
+                    let (rect, response) = ui.allocate_exact_size(
+                        vec2(ui.available_width(), 26.0),
+                        Sense::click_and_drag(),
+                    );
+                    rows.push((index, rect));
+                    if response.drag_started() {
+                        self.repo_drag = Some(index);
+                    }
+                    if response.drag_stopped() {
+                        drag_release = true;
+                    }
+                    let dragging = self.repo_drag == Some(index);
                     let dark = ui.visuals().dark_mode;
-                    if selected {
+                    if dragging {
+                        ui.painter().rect_filled(
+                            rect.shrink2(vec2(4.0, 1.0)),
+                            5.0,
+                            ui.visuals().hyperlink_color.gamma_multiply(0.28),
+                        );
+                    } else if selected {
                         ui.painter()
                             .rect_filled(rect, 5.0, theme::row_selection(dark));
-                    } else if response.hovered() {
+                    } else if response.hovered() && self.repo_drag.is_none() {
                         ui.painter().rect_filled(
                             rect,
                             5.0,
@@ -827,7 +864,9 @@ impl App {
                             FontId::proportional(13.5),
                             color,
                         );
-                    let response = response.on_hover_text(&display);
+                    let response = response
+                        .on_hover_text(&display)
+                        .on_hover_cursor(egui::CursorIcon::Grab);
                     if response.clicked() && exists {
                         open = Some(path.clone());
                     }
@@ -854,7 +893,39 @@ impl App {
                 if self.state.repositories.is_empty() {
                     ui.weak(tr!("还没有打开过仓库"));
                 }
+                if let Some(from) = self.repo_drag
+                    && let Some(pointer) = ui.ctx().pointer_latest_pos()
+                {
+                    let bands: Vec<_> = rows
+                        .iter()
+                        .map(|(index, rect)| (*index, rect.top(), rect.bottom()))
+                        .collect();
+                    if let Some(insert_at) = state::list_insert_at(&bands, pointer.y) {
+                        paint_repository_insert(ui, &rows, insert_at);
+                        if drag_release {
+                            pending_drop = Some((from, insert_at));
+                        }
+                    }
+                }
             });
+        if let Some(index) = self.repo_drag.filter(|_| !drag_release)
+            && let Some(path) = self.state.repositories.get(index)
+        {
+            let name = path
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_else(|| path.display().to_string());
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+            paint_repository_drag_preview(ui, &name);
+        }
+        if drag_release {
+            self.repo_drag = None;
+        }
+        if let Some((from, insert_at)) = pending_drop
+            && self.state.reorder_repository(from, insert_at)
+        {
+            self.dirty = true;
+        }
         ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
             ui.add_space(15.0);
             ui.horizontal(|ui| {
@@ -879,6 +950,9 @@ impl App {
         });
         if let Some(index) = forget {
             self.state.repositories.remove(index);
+            if self.repo_drag == Some(index) {
+                self.repo_drag = None;
+            }
             self.dirty = true;
         }
         if let Some(path) = open {
@@ -981,17 +1055,27 @@ impl eframe::App for App {
 
         let dark = ui.visuals().dark_mode;
         let manager_visible = self.show_manager || self.active.is_none();
+        let mut panes = self.state.panes.clone();
         if manager_visible {
-            egui::Panel::left("repository-manager")
+            let shown = egui::Panel::left("repository-manager")
                 .resizable(true)
-                .default_size(220.0)
+                .default_size(PaneSizes::restored(panes.repositories, 220.0))
                 .min_size(170.0)
                 .frame(
                     egui::Frame::new()
                         .fill(theme::manager_fill(dark))
+                        .stroke(Stroke::new(
+                            1.0,
+                            ui.visuals().widgets.noninteractive.bg_stroke.color,
+                        ))
                         .inner_margin(egui::Margin::symmetric(8, 0)),
                 )
                 .show(ui, |ui| self.manager_panel(ui));
+            if let Some(size) =
+                widgets::released_pane_size(ui, "repository-manager", shown.response.rect.width())
+            {
+                panes.repositories = size;
+            }
         }
         egui::Panel::top("toolbar")
             .exact_size(TOOLBAR_HEIGHT)
@@ -1021,9 +1105,9 @@ impl eframe::App for App {
                         tab.status_bar(ui);
                     });
                 }
-                egui::Panel::left("sidebar")
+                let shown = egui::Panel::left("sidebar")
                     .resizable(true)
-                    .default_size(250.0)
+                    .default_size(PaneSizes::restored(panes.sidebar, 250.0))
                     .min_size(190.0)
                     .frame(
                         egui::Frame::new()
@@ -1031,9 +1115,14 @@ impl eframe::App for App {
                             .inner_margin(egui::Margin::symmetric(6, 4)),
                     )
                     .show(ui, |ui| tab.sidebar(ui));
+                if let Some(size) =
+                    widgets::released_pane_size(ui, "sidebar", shown.response.rect.width())
+                {
+                    panes.sidebar = size;
+                }
                 egui::CentralPanel::default()
                     .frame(egui::Frame::new().fill(ui.visuals().panel_fill))
-                    .show(ui, |ui| tab.main(ui));
+                    .show(ui, |ui| tab.main(ui, &mut panes));
             }
             _ => {
                 self.active = None;
@@ -1042,6 +1131,10 @@ impl eframe::App for App {
                 }
                 egui::CentralPanel::default().show(ui, |ui| self.welcome(ui));
             }
+        }
+        if self.state.panes != panes {
+            self.state.panes = panes;
+            self.dirty = true;
         }
 
         let recent = self.state.recent_messages.clone();
@@ -1106,6 +1199,43 @@ fn apply_appearance(ctx: &egui::Context, appearance: Appearance) {
     });
 }
 
+fn paint_repository_insert(ui: &egui::Ui, rows: &[(usize, egui::Rect)], insert_at: usize) {
+    let Some(y) = rows
+        .iter()
+        .find(|(index, _)| *index == insert_at)
+        .map(|(_, rect)| rect.top())
+        .or_else(|| rows.last().map(|(_, rect)| rect.bottom()))
+    else {
+        return;
+    };
+    let left = rows[0].1.left() + 10.0;
+    let right = rows[0].1.right() - 10.0;
+    let color = ui.visuals().hyperlink_color;
+    ui.painter().hline(left..=right, y, Stroke::new(2.0, color));
+}
+
+fn paint_repository_drag_preview(ui: &egui::Ui, name: &str) {
+    let Some(pos) = ui.ctx().pointer_latest_pos() else {
+        return;
+    };
+    let painter = ui.ctx().layer_painter(egui::LayerId::new(
+        egui::Order::Tooltip,
+        ui.scope_id().with("repository-drag-preview"),
+    ));
+    let color = ui.visuals().text_color();
+    let galley = painter.layout_no_wrap(name.to_owned(), FontId::proportional(13.5), color);
+    let origin = pos + vec2(14.0, 16.0);
+    let rect = Rect::from_min_size(origin, galley.size() + vec2(16.0, 8.0));
+    painter.rect_filled(rect, 6.0, ui.visuals().widgets.active.bg_fill);
+    painter.rect_stroke(
+        rect,
+        6.0,
+        Stroke::new(1.0, ui.visuals().hyperlink_color),
+        egui::StrokeKind::Inside,
+    );
+    painter.galley(origin + vec2(8.0, 4.0), galley, color);
+}
+
 fn notice_line(ui: &mut egui::Ui, text: &str, error: bool) {
     let color = if error {
         ui.visuals().error_fg_color
@@ -1119,11 +1249,7 @@ fn notice_line(ui: &mut egui::Ui, text: &str, error: bool) {
 fn status_box(ui: &mut egui::Ui, tab: &RepoTab, width: f32) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(vec2(width, 38.0), Sense::click());
     let visuals = ui.visuals();
-    let fill = if visuals.dark_mode {
-        Color32::from_rgb(58, 55, 56)
-    } else {
-        Color32::from_rgb(246, 245, 245)
-    };
+    let fill = theme::status_box_fill(visuals.dark_mode);
     let painter = ui.painter();
     painter.rect_filled(rect, CornerRadius::same(7), fill);
     painter.rect_stroke(

@@ -176,13 +176,8 @@ pub struct DialogContext<'a> {
 }
 
 fn discard_frame(dark: bool) -> egui::Frame {
-    let fill = if dark {
-        Color32::from_rgb(0x3a, 0x3a, 0x3c)
-    } else {
-        Color32::from_rgb(0xf2, 0xf2, 0xf7)
-    };
     egui::Frame::new()
-        .fill(fill)
+        .fill(super::theme::dialog_fill(dark))
         .stroke(egui::Stroke::NONE)
         .corner_radius(14.0)
         .inner_margin(egui::Margin::same(20))
@@ -197,12 +192,12 @@ fn discard_frame(dark: bool) -> egui::Frame {
 fn alert_button(ui: &mut Ui, text: &str, primary: bool) -> egui::Response {
     let dark = ui.visuals().dark_mode;
     let (fill, color) = if primary {
-        (Color32::from_rgb(0x0a, 0x84, 0xff), Color32::WHITE)
+        (super::theme::accent(), Color32::WHITE)
     } else if dark {
-        (Color32::from_rgb(0x63, 0x63, 0x66), Color32::WHITE)
+        (super::theme::secondary_button_fill(true), Color32::WHITE)
     } else {
         (
-            Color32::from_rgb(0xe3, 0xe3, 0xe8),
+            super::theme::secondary_button_fill(false),
             Color32::from_rgb(0x1c, 0x1c, 0x1e),
         )
     };
@@ -349,15 +344,10 @@ impl Dialog {
                 .strong(),
         );
         ui.add_space(6.0);
-        let secondary = if ui.visuals().dark_mode {
-            Color32::from_rgb(0xc7, 0xc7, 0xcc)
-        } else {
-            Color32::from_rgb(0x6e, 0x6e, 0x73)
-        };
         ui.label(
             RichText::new(tr!("未提交的更改将全部丢失。"))
                 .size(13.5)
-                .color(secondary),
+                .color(super::theme::secondary_label(ui.visuals().dark_mode)),
         );
         ui.add_space(18.0);
         ui.horizontal(|ui| {
