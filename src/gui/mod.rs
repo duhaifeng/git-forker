@@ -40,12 +40,7 @@ pub fn run(path: &Path) -> eframe::Result {
                 .with_titlebar_shown(!MAC);
             // macOS 的 Dock 不留白，图案缩到 80% 并使用透明底，避免白底把图标撑满。
             #[cfg(target_os = "macos")]
-            let viewport = viewport.with_icon(
-                eframe::icon_data::from_png_bytes(include_bytes!(
-                    "../../assets/git-forker-mac.png"
-                ))
-                .expect("应用图标 PNG 无效"),
-            );
+            let viewport = viewport.with_icon(dock_icon());
             viewport
         },
         ..Default::default()
@@ -58,6 +53,26 @@ pub fn run(path: &Path) -> eframe::Result {
             Ok(Box::new(App::new(&creation.egui_ctx, &path)))
         }),
     )
+}
+
+/// eframe 把图标像素交给 `NSBitmapImageRep` 时没有声明非预乘 alpha，系统按预乘合成。
+/// 直通 alpha 里透明角的 RGB 仍是白色时，macOS 15 的 Dock 会把四个角画成白块。
+/// macOS 27 会忽略 alpha 为 0 的颜色，所以那里看起来是正常的。
+#[cfg(target_os = "macos")]
+fn dock_icon() -> egui::IconData {
+    let mut icon =
+        eframe::icon_data::from_png_bytes(include_bytes!("../../assets/git-forker-mac.png"))
+            .expect("应用图标 PNG 无效");
+    for pixel in icon.rgba.chunks_exact_mut(4) {
+        let alpha = u32::from(pixel[3]);
+        if alpha == 255 {
+            continue;
+        }
+        for channel in &mut pixel[..3] {
+            *channel = ((*channel as u32 * alpha + 127) / 255) as u8;
+        }
+    }
+    icon
 }
 
 /// macOS 上内容延伸到标题栏，左上角给红绿灯按钮留出位置。

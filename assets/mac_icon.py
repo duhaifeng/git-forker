@@ -119,7 +119,9 @@ def clear_background(rows, width, height):
         pixel = rows[y][offset : offset + 4]
         if not outside(pixel):
             continue
-        rows[y][offset + 3] = 0
+        # 透明像素的 RGB 也要清掉。macOS 15 的 Dock 把 NSBitmapImageRep 当成预乘透明度，
+        # alpha 为 0 但 RGB 仍是白色时，四个圆角会画成白块。macOS 27 会忽略这种颜色。
+        rows[y][offset : offset + 4] = b"\x00\x00\x00\x00"
         for nx, ny in ((x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)):
             if 0 <= nx < width and 0 <= ny < height:
                 stack.append((nx, ny))
@@ -151,11 +153,22 @@ def shrink(rows, width, height, scale):
                 sample(rows, width, height, x0 + 1, y0 + 1),
             )
             weights = ((1 - fx) * (1 - fy), fx * (1 - fy), (1 - fx) * fy, fx * fy)
+            # 在预乘空间里插值，避免透明白和蓝色混成浅边，再还原成直通 alpha。
+            alpha = sum(samples[i][3] * weights[i] for i in range(4))
+            if alpha <= 0:
+                output[y][x * 4 : x * 4 + 4] = b"\x00\x00\x00\x00"
+                continue
             pixel = []
-            for channel in range(4):
-                value = sum(samples[i][channel] * weights[i] for i in range(4))
-                pixel.append(max(0, min(255, int(round(value)))))
-            output[y][x * 4 : x * 4 + 4] = bytes(pixel)
+            for channel in range(3):
+                value = sum(
+                    samples[i][channel] * samples[i][3] * weights[i] for i in range(4)
+                )
+                pixel.append(max(0, min(255, int(round(value / alpha)))))
+            pixel.append(max(0, min(255, int(round(alpha)))))
+            if pixel[3] == 0:
+                output[y][x * 4 : x * 4 + 4] = b"\x00\x00\x00\x00"
+            else:
+                output[y][x * 4 : x * 4 + 4] = bytes(pixel)
     return output
 
 
