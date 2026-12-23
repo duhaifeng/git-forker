@@ -14,7 +14,7 @@ use git_forker::tr;
 use std::path::{Path, PathBuf};
 
 use eframe::egui::{
-    self, Align, Align2, Color32, CornerRadius, FontId, Key, Layout, Modifiers, Rect, RichText,
+    self, Align, Align2, CornerRadius, FontId, Key, Layout, Modifiers, Rect, RichText,
     Sense, Stroke, Vec2, pos2, vec2,
 };
 use git_forker::i18n;
@@ -26,6 +26,7 @@ use menu::{Command, Menu, MenuState};
 use settings::SettingsWindow;
 use state::{AppState, Appearance, PaneSizes};
 use tab::{RepoTab, TabRequest};
+use widgets::ActionStyle;
 
 pub fn run(path: &Path) -> eframe::Result {
     let path = path.to_path_buf();
@@ -78,7 +79,9 @@ fn dock_icon() -> egui::IconData {
 /// macOS 上内容延伸到标题栏，左上角给红绿灯按钮留出位置。
 const MAC: bool = cfg!(target_os = "macos");
 const TRAFFIC_LIGHTS: f32 = if MAC { 78.0 } else { 0.0 };
-const TOOLBAR_HEIGHT: f32 = 52.0;
+const TOOLBAR_HEIGHT: f32 = 68.0;
+/// 工具栏里两组按钮之间额外留出的距离。
+const TOOLBAR_GROUP_GAP: f32 = 12.0;
 
 struct App {
     state: AppState,
@@ -142,6 +145,8 @@ impl App {
             if root.exists() {
                 let tab = app.new_tab(root);
                 if tab.is_valid() {
+                    // 仓库只能从左侧列表切换，恢复的仓库必须在列表里。
+                    app.state.remember_repository(&tab.root);
                     app.tabs.push(tab);
                 }
             }
@@ -323,7 +328,6 @@ impl App {
                 let fullscreen = ctx.input(|input| input.viewport().fullscreen == Some(true));
                 ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(!fullscreen));
             }
-            Command::NewTab => self.active = None,
             Command::Open => self.pick_and_open(),
             Command::Clone => self.clone = Some(CloneDialog::new()),
             Command::InitRepository => self.init_repository(),
@@ -470,7 +474,7 @@ impl App {
         }
 
         ui.horizontal_centered(|ui| {
-            ui.spacing_mut().item_spacing.x = 2.0;
+            ui.spacing_mut().item_spacing.x = 6.0;
             ui.add_space(if manager_visible {
                 8.0
             } else {
@@ -486,7 +490,7 @@ impl App {
             {
                 self.show_manager = !manager_visible;
             }
-            toolbar_divider(ui);
+            ui.add_space(TOOLBAR_GROUP_GAP);
             let active = self.active.filter(|index| *index < self.tabs.len());
             let enabled = active.is_some();
             let (ahead, behind, has_stash, changes) = active
@@ -503,26 +507,26 @@ impl App {
             {
                 queue.push(Command::QuickLaunch);
             }
+            ui.add_space(TOOLBAR_GROUP_GAP);
             if icons::toolbar_button(ui, Icon::Fetch, tr!("抓取"), enabled, None, false)
                 .on_hover_text(tip(tr!("抓取"), Command::Fetch))
                 .clicked()
             {
                 queue.push(Command::Fetch);
             }
-            toolbar_divider(ui);
             if icons::toolbar_button(ui, Icon::Pull, tr!("拉取"), enabled, Some(behind), false)
                 .on_hover_text(tip(tr!("拉取"), Command::Pull))
                 .clicked()
             {
                 queue.push(Command::Pull);
             }
-            toolbar_divider(ui);
             if icons::toolbar_button(ui, Icon::Push, tr!("推送"), enabled, Some(ahead), false)
                 .on_hover_text(tip(tr!("推送"), Command::Push))
                 .clicked()
             {
                 queue.push(Command::Push);
             }
+            ui.add_space(TOOLBAR_GROUP_GAP);
             let stash = icons::toolbar_button(ui, Icon::Stash, tr!("贮藏"), enabled, None, true);
             egui::Popup::menu(&stash).show(|ui| {
                 command_item(
@@ -622,8 +626,9 @@ impl App {
                         &mut queue,
                     );
                 });
-                if let Some(index) = active {
-                    let width = (ui.available_width() - 24.0).clamp(160.0, 460.0);
+                // 窗口太窄时不画状态框，避免盖住两侧的按钮；侧栏里仍能看到当前分支。
+                if let Some(index) = active.filter(|_| ui.available_width() >= 150.0) {
+                    let width = (ui.available_width() - 24.0).min(460.0);
                     ui.add_space(((ui.available_width() - width) / 2.0).max(0.0));
                     let hint = tip(tr!("检出分支…"), Command::CheckoutBranch);
                     if status_box(ui, &self.tabs[index], width)
@@ -639,147 +644,17 @@ impl App {
         });
     }
 
-    /// 等宽的胶囊形标签页，右侧是新建标签页按钮。
-    fn tab_strip(&mut self, ui: &mut egui::Ui) {
-        let height = 26.0;
-        let full = ui.available_width();
-        let plus_width = 30.0;
-        let count = self.tabs.len().max(1);
-        let tab_width = ((full - plus_width - 4.0) / count as f32).min(full);
-        let mut close = None;
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 0.0;
-            let dark = ui.visuals().dark_mode;
-            let strip =
-                Rect::from_min_size(ui.cursor().min, vec2(tab_width * count as f32, height));
-            ui.painter()
-                .rect_filled(strip, CornerRadius::same(7), theme::tab_strip_fill(dark));
-            for (index, tab) in self.tabs.iter().enumerate() {
-                let selected = self.active == Some(index);
-                let (rect, response) =
-                    ui.allocate_exact_size(vec2(tab_width, height), Sense::click());
-                if index > 0 && !selected && self.active != Some(index - 1) {
-                    ui.painter().line_segment(
-                        [
-                            pos2(rect.left(), rect.top() + 6.0),
-                            pos2(rect.left(), rect.bottom() - 6.0),
-                        ],
-                        Stroke::new(1.0, ui.visuals().widgets.noninteractive.bg_stroke.color),
-                    );
-                }
-                let rect = rect.shrink(1.5);
-                let fill = if selected {
-                    theme::row_selection(dark)
-                } else if response.hovered() {
-                    theme::row_selection(dark).gamma_multiply(0.4)
-                } else {
-                    Color32::TRANSPARENT
-                };
-                ui.painter().rect_filled(rect, CornerRadius::same(6), fill);
-                let color = if selected {
-                    ui.visuals().strong_text_color()
-                } else {
-                    ui.visuals().weak_text_color()
-                };
-                ui.painter()
-                    .with_clip_rect(rect.shrink2(vec2(26.0, 0.0)))
-                    .text(
-                        rect.center(),
-                        Align2::CENTER_CENTER,
-                        &tab.name,
-                        FontId::proportional(12.5),
-                        color,
-                    );
-                if tab.is_busy() || tab.is_reading() {
-                    egui::Spinner::new().paint_at(
-                        ui,
-                        Rect::from_center_size(
-                            pos2(rect.right() - 14.0, rect.center().y),
-                            Vec2::splat(10.0),
-                        ),
-                    );
-                } else if tab.change_count() > 0 {
-                    ui.painter().circle_filled(
-                        pos2(rect.right() - 14.0, rect.center().y),
-                        3.0,
-                        ui.visuals().weak_text_color(),
-                    );
-                }
-                if response.hovered() {
-                    let button = Rect::from_center_size(
-                        pos2(rect.left() + 13.0, rect.center().y),
-                        Vec2::splat(16.0),
-                    );
-                    let hit = ui.interact(
-                        button,
-                        ui.scope_id().with(("close-tab", index)),
-                        Sense::click(),
-                    );
-                    if hit.hovered() {
-                        ui.painter().rect_filled(
-                            button,
-                            4.0,
-                            ui.visuals().widgets.hovered.weak_bg_fill,
-                        );
-                    }
-                    icons::paint(
-                        ui.painter(),
-                        button.center(),
-                        icons::SMALL,
-                        Icon::Close,
-                        color,
-                    );
-                    if hit.clicked() {
-                        close = Some(index);
-                    }
-                }
-                let response = response.on_hover_text(tab.root.display().to_string());
-                if response.clicked() && close.is_none() {
-                    self.active = Some(index);
-                    self.dirty = true;
-                }
-                if response.middle_clicked() {
-                    close = Some(index);
-                }
-            }
-            if self.tabs.is_empty() {
-                ui.add_space(tab_width);
-            }
-            ui.add_space(4.0);
-            let (rect, response) = ui.allocate_exact_size(vec2(height, height), Sense::click());
-            if response.hovered() || self.active.is_none() {
-                ui.painter().circle_filled(
-                    rect.center(),
-                    height / 2.0 - 1.0,
-                    ui.visuals().widgets.hovered.weak_bg_fill,
-                );
-            }
-            icons::paint(
-                ui.painter(),
-                rect.center(),
-                icons::INLINE,
-                Icon::Plus,
-                ui.visuals().text_color(),
-            );
-            if response.on_hover_text(tr!("打开仓库")).clicked() {
-                self.active = None;
-            }
-        });
-        if let Some(index) = close {
-            self.close_tab(index);
-        }
-    }
-
     /// 最左侧的仓库管理器侧栏。
     fn manager_panel(&mut self, ui: &mut egui::Ui) {
         widgets::fill_allocated_width(ui);
         ui.add_space(if MAC { 40.0 } else { 10.0 });
         ui.add(
             egui::TextEdit::singleline(&mut self.manager_filter)
-                .hint_text(tr!("过滤仓库"))
+                .hint_text(Icon::Search.with(tr!("过滤仓库")))
+                .margin(egui::Margin::symmetric(8, 5))
                 .desired_width(f32::INFINITY),
         );
-        ui.add_space(6.0);
+        ui.add_space(8.0);
         let filter = self.manager_filter.to_lowercase();
         let active_root = self
             .active
@@ -798,6 +673,7 @@ impl App {
         }
         let mut open = None;
         let mut forget = None;
+        let mut close = None;
         let mut rows = Vec::new();
         let mut drag_release = false;
         let mut pending_drop = None;
@@ -805,16 +681,23 @@ impl App {
         if self.repo_drag.is_some() && ui.input(|input| input.pointer.any_released()) {
             drag_release = true;
         }
+        let home = dirs::home_dir();
         egui::ScrollArea::vertical()
             .auto_shrink(false)
-            .max_height(ui.available_height() - 48.0)
+            .max_height(ui.available_height() - 60.0)
             .show(ui, |ui| {
-                ui.label(
-                    RichText::new(tr!("仓库"))
-                        .size(11.0)
-                        .strong()
-                        .color(ui.visuals().weak_text_color()),
-                );
+                ui.spacing_mut().item_spacing.y = 3.0;
+                ui.horizontal(|ui| {
+                    ui.add_space(8.0);
+                    let weak = ui.visuals().weak_text_color();
+                    ui.label(RichText::new(tr!("仓库")).size(12.0).strong().color(weak));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.add_space(8.0);
+                        let count = self.state.repositories.len().to_string();
+                        ui.label(RichText::new(count).size(12.0).color(weak));
+                    });
+                });
+                ui.add_space(2.0);
                 for (index, path) in self.state.repositories.iter().enumerate() {
                     let display = path.display().to_string();
                     if !filter.is_empty() && !display.to_lowercase().contains(&filter) {
@@ -826,12 +709,12 @@ impl App {
                         .unwrap_or_else(|| display.clone());
                     let exists = path.exists();
                     let selected = active_root.as_ref() == Some(path);
-                    let dirty = self
-                        .tabs
-                        .iter()
-                        .any(|tab| &tab.root == path && tab.change_count() > 0);
+                    let tab_index = self.tabs.iter().position(|tab| &tab.root == path);
+                    let tab = tab_index.map(|index| &self.tabs[index]);
+                    let changes = tab.map_or(0, RepoTab::change_count);
+                    let branch = tab.map(RepoTab::head_text).unwrap_or_default();
                     let (rect, response) = ui.allocate_exact_size(
-                        vec2(ui.available_width(), 26.0),
+                        vec2(ui.available_width(), 46.0),
                         Sense::click_and_drag(),
                     );
                     rows.push((index, rect));
@@ -845,18 +728,27 @@ impl App {
                     let dark = ui.visuals().dark_mode;
                     if dragging {
                         ui.painter().rect_filled(
-                            rect.shrink2(vec2(4.0, 1.0)),
-                            5.0,
+                            rect,
+                            theme::ROW_RADIUS,
                             ui.visuals().hyperlink_color.gamma_multiply(0.28),
                         );
                     } else if selected {
-                        ui.painter()
-                            .rect_filled(rect, 5.0, theme::row_selection(dark));
+                        ui.painter().rect_filled(
+                            rect,
+                            theme::ROW_RADIUS,
+                            theme::neutral_selection(dark),
+                        );
+                        // 强调色短线标出正在看的仓库。
+                        let marker = Rect::from_center_size(
+                            pos2(rect.left() + 1.5, rect.center().y),
+                            vec2(3.0, 24.0),
+                        );
+                        ui.painter().rect_filled(marker, 1.5, theme::accent());
                     } else if response.hovered() && self.repo_drag.is_none() {
                         ui.painter().rect_filled(
                             rect,
-                            5.0,
-                            theme::row_selection(dark).gamma_multiply(0.5),
+                            theme::ROW_RADIUS,
+                            theme::neutral_selection(dark).gamma_multiply(0.5),
                         );
                     }
                     let color = if exists {
@@ -865,29 +757,74 @@ impl App {
                         ui.visuals().weak_text_color()
                     };
                     let weak = ui.visuals().weak_text_color();
-                    icons::paint(
-                        ui.painter(),
-                        pos2(rect.left() + 12.0, rect.center().y),
-                        12.0,
-                        Icon::Grip,
-                        weak,
+                    let tile = Rect::from_center_size(
+                        pos2(rect.left() + 25.0, rect.center().y),
+                        Vec2::splat(30.0),
                     );
-                    if dirty {
-                        ui.painter().circle_filled(
-                            pos2(rect.left() + 26.0, rect.center().y),
-                            3.5,
-                            weak,
+                    widgets::paint_repository_tile(ui.painter(), tile, &name, exists);
+                    // 行尾平时显示未提交更改的数量，忙碌时转圈，悬停或拖动时换成拖动手柄。
+                    // 已有数据时的后台刷新不转圈，避免数量闪动。
+                    let busy = tab.is_some_and(|tab| {
+                        tab.is_busy() || tab.is_reading() && branch.is_empty()
+                    });
+                    let mut text_right = rect.right() - 10.0;
+                    if dragging || (response.hovered() && self.repo_drag.is_none()) {
+                        text_right = rect.right() - 26.0;
+                        let grip = pos2(rect.right() - 14.0, rect.center().y);
+                        icons::paint(ui.painter(), grip, 14.0, Icon::Grip, weak);
+                    } else if busy {
+                        text_right = rect.right() - 28.0;
+                        let center = pos2(rect.right() - 16.0, rect.center().y);
+                        let spinner = Rect::from_center_size(center, Vec2::splat(12.0));
+                        egui::Spinner::new().paint_at(ui, spinner);
+                    } else if changes > 0 {
+                        let text = if changes > 99 {
+                            "99+".to_string()
+                        } else {
+                            changes.to_string()
+                        };
+                        let label = theme::accent_label(dark);
+                        let font = FontId::proportional(11.0);
+                        let galley = ui.painter().layout_no_wrap(text, font, label);
+                        let size = vec2((galley.size().x + 10.0).max(18.0), 18.0);
+                        let badge = Rect::from_center_size(
+                            pos2(rect.right() - 8.0 - size.x / 2.0, rect.center().y),
+                            size,
                         );
+                        ui.painter()
+                            .rect_filled(badge, 9.0, theme::accent_tint(dark));
+                        let origin = badge.center() - galley.size() / 2.0;
+                        ui.painter().galley(origin, galley, label);
+                        text_right = badge.left() - 6.0;
                     }
-                    ui.painter()
-                        .with_clip_rect(rect.shrink2(vec2(6.0, 0.0)))
-                        .text(
-                            pos2(rect.left() + 36.0, rect.center().y),
-                            Align2::LEFT_CENTER,
-                            &name,
-                            FontId::proportional(13.5),
-                            color,
+                    // 一行文字，放不下时末尾用省略号。
+                    let line = |ui: &egui::Ui, text: &str, pos: egui::Pos2, size: f32, color| {
+                        let galley = egui::WidgetText::from(RichText::new(text)).into_galley(
+                            ui,
+                            Some(egui::TextWrapMode::Truncate),
+                            (text_right - pos.x).max(0.0),
+                            FontId::proportional(size),
                         );
+                        let origin = pos - vec2(0.0, galley.size().y / 2.0);
+                        ui.painter().galley_with_override_text_color(origin, galley, color);
+                    };
+                    let left = tile.right() + 10.0;
+                    line(ui, &name, pos2(left, rect.center().y - 8.0), 14.0, color);
+                    // 第二行是当前分支；这次还没打开过的仓库没有分支数据，显示所在目录。
+                    let mut detail = pos2(left, rect.center().y + 10.0);
+                    let detail_text = if branch.is_empty() {
+                        let parent = path.parent().unwrap_or(path);
+                        match home.as_ref().and_then(|home| parent.strip_prefix(home).ok()) {
+                            Some(rest) => Path::new("~").join(rest).display().to_string(),
+                            None => parent.display().to_string(),
+                        }
+                    } else {
+                        let icon = detail + vec2(5.0, 0.0);
+                        icons::paint(ui.painter(), icon, 11.0, Icon::Branch, weak);
+                        detail.x += 14.0;
+                        branch
+                    };
+                    line(ui, &detail_text, detail, 11.5, weak);
                     let response = response.on_hover_text(&display);
                     if response.clicked() && exists {
                         open = Some(path.clone());
@@ -906,6 +843,10 @@ impl App {
                             ui.close();
                         }
                         ui.separator();
+                        if tab_index.is_some() && ui.button(tr!("关闭仓库")).clicked() {
+                            close = tab_index;
+                            ui.close();
+                        }
                         if ui.button(tr!("从列表中移除")).clicked() {
                             forget = Some(index);
                             ui.close();
@@ -949,33 +890,40 @@ impl App {
             self.dirty = true;
         }
         ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
-            ui.add_space(15.0);
-            ui.horizontal(|ui| {
-                // 侧栏内容区本身离左边缘 8 像素，再补 7 像素后按钮左边缘正好是 15。
-                ui.add_space(7.0);
-                let add = icons::circle_plus_button(ui, tr!("添加仓库"));
-                egui::Popup::menu(&add).show(|ui| {
-                    if ui.button(tr!("打开本地仓库…")).clicked() {
-                        self.pick_and_open();
-                        ui.close();
-                    }
-                    if ui.button(tr!("克隆…")).clicked() {
-                        self.clone = Some(CloneDialog::new());
-                        ui.close();
-                    }
-                    if ui.button(tr!("新建仓库…")).clicked() {
-                        self.init_repository();
-                        ui.close();
-                    }
-                });
+            ui.add_space(12.0);
+            let label = Icon::Plus.with(tr!("添加仓库"));
+            let size = vec2(ui.available_width(), 32.0);
+            let add = ui
+                .allocate_ui_with_layout(size, Layout::top_down(Align::Center), |ui| {
+                    widgets::action_button(ui, true, &label, ActionStyle::Accent, size)
+                })
+                .inner;
+            egui::Popup::menu(&add).show(|ui| {
+                if ui.button(tr!("打开本地仓库…")).clicked() {
+                    self.pick_and_open();
+                    ui.close();
+                }
+                if ui.button(tr!("克隆…")).clicked() {
+                    self.clone = Some(CloneDialog::new());
+                    ui.close();
+                }
+                if ui.button(tr!("新建仓库…")).clicked() {
+                    self.init_repository();
+                    ui.close();
+                }
             });
         });
         if let Some(index) = forget {
-            self.state.repositories.remove(index);
+            let path = self.state.repositories.remove(index);
+            // 移除后列表里没有入口了，已打开的页面一起关闭。
+            close = self.tabs.iter().position(|tab| tab.root == path);
             if self.repo_drag == Some(index) {
                 self.repo_drag = None;
             }
             self.dirty = true;
+        }
+        if let Some(index) = close {
+            self.close_tab(index);
         }
         if let Some(path) = open {
             self.open_repository(path);
@@ -1109,18 +1057,6 @@ impl eframe::App for App {
             .exact_size(TOOLBAR_HEIGHT)
             .frame(egui::Frame::new().fill(theme::chrome_fill(dark)))
             .show(ui, |ui| self.toolbar(ui, manager_visible));
-        egui::Panel::top("tabs")
-            .frame(
-                egui::Frame::new()
-                    .fill(theme::chrome_fill(dark))
-                    .inner_margin(egui::Margin {
-                        left: 6,
-                        right: 6,
-                        top: 0,
-                        bottom: 5,
-                    }),
-            )
-            .show(ui, |ui| self.tab_strip(ui));
         let notice = self.notice.clone();
         match self.active {
             Some(index) if index < self.tabs.len() => {
@@ -1281,7 +1217,8 @@ fn notice_line(ui: &mut egui::Ui, text: &str, error: bool) {
 
 /// 工具栏中央的状态框：仓库名（忙碌时显示进度）和当前分支。
 fn status_box(ui: &mut egui::Ui, tab: &RepoTab, width: f32) -> egui::Response {
-    let (rect, response) = ui.allocate_exact_size(vec2(width, 38.0), Sense::click());
+    let (rect, response) =
+        ui.allocate_exact_size(vec2(width, icons::TOOLBAR_BUTTON), Sense::click());
     let visuals = ui.visuals();
     let fill = theme::status_box_fill(visuals.dark_mode);
     let painter = ui.painter();
@@ -1292,7 +1229,7 @@ fn status_box(ui: &mut egui::Ui, tab: &RepoTab, width: f32) -> egui::Response {
         Stroke::new(1.0, visuals.widgets.noninteractive.bg_stroke.color),
         egui::StrokeKind::Inside,
     );
-    let top = pos2(rect.center().x, rect.top() + 12.0);
+    let top = pos2(rect.center().x, rect.top() + 17.0);
     if let Some(line) = tab.last_job_line().filter(|_| tab.is_busy()) {
         let spinner = Rect::from_center_size(pos2(rect.left() + 16.0, top.y), Vec2::splat(12.0));
         egui::Spinner::new().paint_at(ui, spinner);
@@ -1308,7 +1245,7 @@ fn status_box(ui: &mut egui::Ui, tab: &RepoTab, width: f32) -> egui::Response {
             top,
             Align2::CENTER_CENTER,
             &tab.name,
-            FontId::proportional(12.5),
+            FontId::proportional(14.0),
             visuals.strong_text_color(),
         );
     }
@@ -1316,7 +1253,7 @@ fn status_box(ui: &mut egui::Ui, tab: &RepoTab, width: f32) -> egui::Response {
     let galley = painter.layout_no_wrap(tab.head_text(), FontId::proportional(12.0), weak);
     let text_width = galley.size().x;
     let left = rect.center().x - (text_width + 32.0) / 2.0;
-    let y = rect.bottom() - 11.0;
+    let y = rect.bottom() - 16.0;
     icons::paint(
         painter,
         pos2(left + icons::INLINE / 2.0, y),
@@ -1334,15 +1271,6 @@ fn status_box(ui: &mut egui::Ui, tab: &RepoTab, width: f32) -> egui::Response {
         weak,
     );
     response
-}
-
-fn toolbar_divider(ui: &mut egui::Ui) {
-    let (rect, _) = ui.allocate_exact_size(vec2(5.0, 46.0), Sense::hover());
-    let x = rect.center().x;
-    ui.painter().line_segment(
-        [pos2(x, rect.top() + 8.0), pos2(x, rect.top() + 24.0)],
-        Stroke::new(1.0, ui.visuals().widgets.noninteractive.bg_stroke.color),
-    );
 }
 
 fn shortcut_text(ctx: &egui::Context, menus: &[Menu], command: Command) -> Option<String> {

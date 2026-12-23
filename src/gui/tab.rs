@@ -23,7 +23,8 @@ use super::diff_view::{self, DiffMode, DiffRequest, DiffSelection, DiffViewOptio
 use super::icons::{self, Icon};
 use super::platform;
 use super::state::{ChangesLayout, PaneSizes, Preferences};
-use super::widgets::{self, LANE_WIDTH};
+use super::theme;
+use super::widgets::{self, ACTION_SIZE, ActionStyle, LANE_WIDTH, action_button};
 
 /// 提交图最多显示的泳道数，超过部分被裁掉。
 const MAX_GRAPH_LANES: usize = 8;
@@ -1473,83 +1474,106 @@ impl RepoTab {
     }
 
     fn diff_header(&mut self, ui: &mut Ui, path: &str, extra: Option<&mut dyn FnMut(&mut Ui)>) {
-        // 选项组的宽度随语言变化，只能沿用上一帧量到的宽度；放不下时换到下一行。
+        // 按钮宽度随语言变化，只能沿用上一帧量到的宽度：路径让出按钮的位置，选项放不下时换到下一行。
         let options_width = egui::Id::unique("diff-header-options-width");
+        let actions_width = egui::Id::unique("diff-header-actions-width").with(extra.is_some());
         let needed: f32 = ui.data(|data| data.get_temp(options_width)).unwrap_or(0.0);
+        let reserved: f32 = ui.data(|data| data.get_temp(actions_width)).unwrap_or(0.0);
         let fits = ui
             .horizontal(|ui| {
-                ui.label(RichText::new(path).strong().monospace());
+                let path_width = (ui.available_width() - reserved).max(60.0);
+                // 路径放不下时省略开头，保留末尾的文件名。
+                let font = egui::TextStyle::Monospace.resolve(ui.style());
+                let char_width = ui.ctx().fonts_mut(|fonts| fonts.glyph_width(&font, '0'));
+                let room = ((path_width / char_width) as usize).max(2);
+                let count = path.chars().count();
+                let shown: String = if count > room {
+                    std::iter::once('…')
+                        .chain(path.chars().skip(count + 1 - room))
+                        .collect()
+                } else {
+                    path.to_string()
+                };
+                let path_right = ui
+                    .scope(|ui| {
+                        ui.set_max_width(path_width);
+                        let text = RichText::new(shown).strong().monospace();
+                        ui.add(egui::Label::new(text).truncate()).on_hover_text(path);
+                    })
+                    .response
+                    .rect
+                    .right();
                 if let Some(extra) = extra {
                     extra(ui);
                 }
-                let fits = ui.available_width() >= needed;
-                if fits {
+                let used = ui.min_rect().right() - path_right;
+                remember_width(ui, actions_width, used);
+                let free = ui.available_width() - needed;
+                if free >= 0.0 {
+                    ui.add_space(free);
                     self.diff_options(ui, options_width);
                 }
-                fits
+                free >= 0.0
             })
             .inner;
         if !fits {
-            ui.horizontal(|ui| self.diff_options(ui, options_width));
+            ui.horizontal_wrapped(|ui| self.diff_options(ui, options_width));
         }
         ui.separator();
     }
 
     fn diff_options(&mut self, ui: &mut Ui, width_id: egui::Id) {
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            let start = ui.cursor().right();
-            {
-                let mut changed = false;
-                ui.toggle_value(&mut self.syntax, tr!("语法着色"));
-                ui.toggle_value(&mut self.wrap, tr!("换行"));
-                changed |= ui
-                    .toggle_value(&mut self.full_file, tr!("完整文件"))
-                    .changed();
-                if ui
-                    .add_enabled(
-                        !self.full_file,
-                        egui::Button::new(Icon::Plus.glyph().to_string()).small(),
-                    )
-                    .on_hover_text(tr!("增加上下文行"))
-                    .clicked()
-                {
-                    self.diff_settings.context_lines =
-                        (self.diff_settings.context_lines + 3).min(500);
-                    changed = true;
-                }
-                ui.weak(tr!(
-                    "{context_lines} 行",
-                    context_lines = self.diff_settings.context_lines
-                ));
-                if ui
-                    .add_enabled(
-                        !self.full_file,
-                        egui::Button::new(Icon::Minus.glyph().to_string()).small(),
-                    )
-                    .on_hover_text(tr!("减少上下文行"))
-                    .clicked()
-                {
-                    self.diff_settings.context_lines =
-                        self.diff_settings.context_lines.saturating_sub(3);
-                    changed = true;
-                }
-                changed |= ui
-                    .toggle_value(&mut self.diff_settings.ignore_whitespace, tr!("忽略空白"))
-                    .changed();
-                if changed {
-                    self.actions.push(Action::ReloadDiffs);
-                }
+        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+        // 开关打开时用浅强调色，关闭时也画出按钮外形，看得出可以点。
+        let toggle = |ui: &mut Ui, value: &mut bool, label: &str| {
+            let style = if *value {
+                ActionStyle::Accent
+            } else {
+                ActionStyle::Normal
+            };
+            let mut response = action_button(ui, true, label, style, ACTION_SIZE);
+            if response.clicked() {
+                *value = !*value;
+                response.mark_changed();
             }
-            let used = start - ui.cursor().right() + ui.spacing().item_spacing.x;
-            let previous: Option<f32> = ui.data_mut(|data| {
-                let previous = data.get_temp(width_id);
-                data.insert_temp(width_id, used);
-                previous
-            });
-            if previous != Some(used) {
-                ui.ctx().request_repaint();
-            }
-        });
+            response
+        };
+        let icon_size = Vec2::new(24.0, ACTION_SIZE.y);
+        let whitespace = toggle(
+            ui,
+            &mut self.diff_settings.ignore_whitespace,
+            tr!("忽略空白"),
+        );
+        let minus = Icon::Minus.glyph().to_string();
+        let fewer = action_button(ui, !self.full_file, &minus, ActionStyle::Normal, icon_size)
+            .on_hover_text(tr!("减少上下文行"));
+        let lines = ui.weak(tr!(
+            "{context_lines} 行",
+            context_lines = self.diff_settings.context_lines
+        ));
+        let plus = Icon::Plus.glyph().to_string();
+        let more = action_button(ui, !self.full_file, &plus, ActionStyle::Normal, icon_size)
+            .on_hover_text(tr!("增加上下文行"));
+        let full = toggle(ui, &mut self.full_file, tr!("完整文件"));
+        let wrap = toggle(ui, &mut self.wrap, tr!("换行"));
+        let syntax = toggle(ui, &mut self.syntax, tr!("语法着色"));
+
+        if fewer.clicked() {
+            self.diff_settings.context_lines = self.diff_settings.context_lines.saturating_sub(3);
+        }
+        if more.clicked() {
+            self.diff_settings.context_lines = (self.diff_settings.context_lines + 3).min(500);
+        }
+        if whitespace.changed() || full.changed() || fewer.clicked() || more.clicked() {
+            self.actions.push(Action::ReloadDiffs);
+        }
+        // 换行后不能用首尾坐标相减，逐个累加控件宽度。
+        let spacing = ui.spacing().item_spacing.x;
+        let used = [&whitespace, &fewer, &lines, &more, &full, &wrap, &syntax]
+            .iter()
+            .map(|response| response.rect.width() + spacing)
+            .sum();
+        remember_width(ui, width_id, used);
     }
 
     // ---- 本地更改 ----
@@ -1567,7 +1591,10 @@ impl RepoTab {
         if !widgets::pane_resize_busy(ui, "changes-files") {
             panel = panel.max_size(width.max(260.0));
         }
-        let shown = panel.show(ui, |ui| {
+        // 上边距和侧栏标题、差异标题一致，三栏首行对齐，也和工具栏隔开。
+        let margin = egui::Margin { left: 8, right: 8, top: 10, bottom: 2 };
+        let frame = egui::Frame::side_top_panel(ui.style()).inner_margin(margin);
+        let shown = panel.frame(frame).show(ui, |ui| {
             widgets::fill_allocated_width(ui);
             if let Some(data) = data {
                 self.change_lists(ui, data, panes);
@@ -1589,7 +1616,10 @@ impl RepoTab {
                         .inner_margin(egui::Margin::symmetric(10, 8)),
                 )
                 .show(ui, |ui| self.commit_box(ui, data));
-            egui::CentralPanel::default().show(ui, |ui| self.change_diff_view(ui));
+            let frame = egui::Frame::central_panel(ui.style()).inner_margin(margin);
+            egui::CentralPanel::default()
+                .frame(frame)
+                .show(ui, |ui| self.change_diff_view(ui));
         } else {
             egui::CentralPanel::default().show(ui, widgets::paint_loading);
         }
@@ -1740,15 +1770,17 @@ impl RepoTab {
         ui.horizontal(|ui| {
             ui.label(RichText::new(title).strong());
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui
-                    .add_enabled(all_enabled, egui::Button::new(all_label).small())
-                    .clicked()
+                let style = if group == "unstaged" {
+                    ActionStyle::Accent
+                } else {
+                    ActionStyle::Normal
+                };
+                if action_button(ui, all_enabled, all_label, style, ACTION_SIZE).clicked()
                     && let Some(action) = all.take()
                 {
                     self.actions.push(action);
                 }
-                if ui
-                    .add_enabled(primary.is_some(), egui::Button::new(primary_label).small())
+                if action_button(ui, primary.is_some(), primary_label, style, ACTION_SIZE)
                     .clicked()
                     && let Some(action) = primary.take()
                 {
@@ -2196,15 +2228,18 @@ impl RepoTab {
             &path,
             Some(&mut |ui: &mut Ui| match area {
                 Area::Unstaged => {
-                    if ui.small_button(tr!("暂存文件")).clicked() {
+                    let label = tr!("暂存文件");
+                    if action_button(ui, true, label, ActionStyle::Accent, ACTION_SIZE).clicked() {
                         file_action = Some(Action::Stage(vec![path.clone()]));
                     }
-                    if ui.small_button(tr!("放弃文件…")).clicked() {
+                    let label = tr!("放弃文件…");
+                    if action_button(ui, true, label, ActionStyle::Danger, ACTION_SIZE).clicked() {
                         discard = true;
                     }
                 }
                 Area::Staged => {
-                    if ui.small_button(tr!("取消暂存文件")).clicked() {
+                    let label = tr!("取消暂存文件");
+                    if action_button(ui, true, label, ActionStyle::Normal, ACTION_SIZE).clicked() {
                         file_action = Some(Action::Unstage(vec![path.clone()]));
                     }
                 }
@@ -2334,12 +2369,8 @@ impl RepoTab {
                         } else {
                             reason.to_string()
                         };
-                        if ui
-                            .add_enabled(
-                                ready,
-                                egui::Button::new(RichText::new(label).strong())
-                                    .min_size(Vec2::new(110.0, 26.0)),
-                            )
+                        let size = Vec2::new(120.0, 28.0);
+                        if action_button(ui, ready, label, ActionStyle::Primary, size)
                             .on_hover_text(hover)
                             .clicked()
                         {
@@ -2845,6 +2876,18 @@ fn fuzzy_match(text: &str, query: &str) -> bool {
         .all(|wanted| chars.any(|c| c == wanted))
 }
 
+/// 记下这一帧量到的宽度给下一帧排版用，有变化时再画一帧。
+fn remember_width(ui: &Ui, id: egui::Id, width: f32) {
+    let previous: Option<f32> = ui.data_mut(|data| {
+        let previous = data.get_temp(id);
+        data.insert_temp(id, width);
+        previous
+    });
+    if previous.is_none_or(|previous| (previous - width).abs() > 0.5) {
+        ui.ctx().request_repaint();
+    }
+}
+
 fn changes_split_ratio(ui: &Ui, saved: f32) -> f32 {
     let id = egui::Id::unique("changes-split");
     let busy = ui
@@ -3036,14 +3079,8 @@ fn file_row(ui: &mut Ui, change: &FileChange, selected: bool, discardable: bool)
     let width = ui.available_width();
     let (rect, response) =
         ui.allocate_exact_size(Vec2::new(width, CHANGE_LIST_ROW), Sense::click());
+    paint_change_row_background(ui, rect, &response, selected);
     let visuals = ui.visuals();
-    if selected {
-        ui.painter()
-            .rect_filled(rect, 2.0, visuals.selection.bg_fill);
-    } else if response.hovered() {
-        ui.painter()
-            .rect_filled(rect, 2.0, visuals.widgets.hovered.weak_bg_fill);
-    }
     let show_discard = discardable && response.hovered();
     let text_rect = row_text_rect(rect, show_discard);
     let badge = Rect::from_min_size(rect.min + Vec2::new(2.0, 0.0), Vec2::new(18.0, 20.0));
@@ -3114,10 +3151,7 @@ fn change_folder_row(
     let width = ui.available_width();
     let (rect, response) =
         ui.allocate_exact_size(Vec2::new(width, CHANGES_TREE_ROW), Sense::click());
-    if response.hovered() {
-        ui.painter()
-            .rect_filled(rect, 2.0, ui.visuals().widgets.hovered.weak_bg_fill);
-    }
+    paint_change_row_background(ui, rect, &response, false);
     let weak = ui.visuals().weak_text_color();
     let mut x = rect.left() + 4.0 + depth as f32 * CHANGES_TREE_INDENT;
     let y = rect.center().y;
@@ -3259,10 +3293,13 @@ fn paint_change_row_background(ui: &Ui, rect: Rect, response: &egui::Response, s
     let visuals = ui.visuals();
     if selected {
         ui.painter()
-            .rect_filled(rect, 2.0, visuals.selection.bg_fill);
+            .rect_filled(rect, theme::ROW_RADIUS, visuals.selection.bg_fill);
     } else if response.hovered() {
-        ui.painter()
-            .rect_filled(rect, 2.0, visuals.widgets.hovered.weak_bg_fill);
+        ui.painter().rect_filled(
+            rect,
+            theme::ROW_RADIUS,
+            visuals.widgets.hovered.weak_bg_fill.gamma_multiply(0.6),
+        );
     }
 }
 

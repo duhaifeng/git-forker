@@ -6,8 +6,12 @@ use git_forker::tr;
 use git_forker::{ChangeKind, EdgeKind, GraphRow, RefKind, RefLabel};
 
 use super::icons::{self, Icon};
+use super::theme;
 
-pub const ROW_HEIGHT: f32 = 22.0;
+/// 面板标题旁操作按钮的最小尺寸。
+pub const ACTION_SIZE: Vec2 = Vec2::new(0.0, 22.0);
+
+pub const ROW_HEIGHT: f32 = 24.0;
 pub const LANE_WIDTH: f32 = 11.0;
 
 const LANE_COLORS: [Color32; 8] = [
@@ -53,9 +57,9 @@ pub fn relative_time(seconds: i64) -> String {
     }
 }
 
-/// 不联网的头像：按邮箱取色，画出姓名首字母。
-pub fn paint_avatar(painter: &egui::Painter, center: Pos2, radius: f32, name: &str, email: &str) {
-    const AVATAR_COLORS: [Color32; 8] = [
+/// 按文字取一个固定的颜色，同一个人或仓库每次颜色都一样。
+fn identity_color(key: &str) -> Color32 {
+    const COLORS: [Color32; 8] = [
         Color32::from_rgb(0x5b, 0x8d, 0xd9),
         Color32::from_rgb(0xd9, 0x7b, 0x5b),
         Color32::from_rgb(0x6c, 0xb0, 0x6c),
@@ -63,17 +67,39 @@ pub fn paint_avatar(painter: &egui::Painter, center: Pos2, radius: f32, name: &s
         Color32::from_rgb(0xd0, 0x6c, 0x92),
         Color32::from_rgb(0x4f, 0xaa, 0xb0),
         Color32::from_rgb(0xc2, 0x9a, 0x3e),
-        Color32::from_rgb(0x7d, 0x86, 0x96),
+        Color32::from_rgb(0x74, 0x7c, 0xd8),
     ];
-    let key = if email.is_empty() { name } else { email };
     let hash = key.to_lowercase().bytes().fold(0u32, |hash, byte| {
-        hash.wrapping_mul(31).wrapping_add(byte as u32)
+        hash.wrapping_mul(43).wrapping_add(byte as u32)
     });
-    painter.circle_filled(
-        center,
-        radius,
-        AVATAR_COLORS[hash as usize % AVATAR_COLORS.len()],
+    // 取模只看低位，先混入高位，减少撞色。
+    COLORS[((hash >> 16) ^ hash) as usize % COLORS.len()]
+}
+
+/// 仓库标识：圆角色块里画名称首字母，`joy-desk` 这样的名字取两个词的首字母。
+pub fn paint_repository_tile(painter: &egui::Painter, rect: Rect, name: &str, exists: bool) {
+    let fade = if exists { 1.0 } else { 0.4 };
+    let fill = identity_color(name).gamma_multiply(fade);
+    painter.rect_filled(rect, CornerRadius::same(7), fill);
+    let initials: String = name
+        .split(|c: char| !c.is_alphanumeric())
+        .filter_map(|word| word.chars().next())
+        .take(2)
+        .flat_map(char::to_uppercase)
+        .collect();
+    painter.text(
+        rect.center(),
+        Align2::CENTER_CENTER,
+        initials,
+        FontId::proportional(12.5),
+        Color32::WHITE.gamma_multiply(fade),
     );
+}
+
+/// 不联网的头像：按邮箱取色，画出姓名首字母。
+pub fn paint_avatar(painter: &egui::Painter, center: Pos2, radius: f32, name: &str, email: &str) {
+    let key = if email.is_empty() { name } else { email };
+    painter.circle_filled(center, radius, identity_color(key));
     let initials: String = name
         .split_whitespace()
         .filter_map(|word| word.chars().next())
@@ -146,6 +172,62 @@ pub fn segmented<T: PartialEq + Copy>(ui: &mut Ui, value: &mut T, options: &[(T,
         }
         left += width;
     }
+}
+
+/// 操作按钮的轻重层级。
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ActionStyle {
+    /// 实心强调色，一块区域里只用一个，例如提交。
+    Primary,
+    /// 浅强调色，常用的正向操作，例如暂存。
+    Accent,
+    Normal,
+    /// 红色文字，放弃更改等不可恢复的操作。
+    Danger,
+}
+
+/// 按层级着色的操作按钮。不可用时一律退回普通样式，避免看起来还能点。
+pub fn action_button(
+    ui: &mut Ui,
+    enabled: bool,
+    text: &str,
+    style: ActionStyle,
+    min_size: Vec2,
+) -> egui::Response {
+    let dark = ui.visuals().dark_mode;
+    let style = if enabled { style } else { ActionStyle::Normal };
+    let color = match style {
+        ActionStyle::Primary => Color32::WHITE,
+        ActionStyle::Accent => theme::accent_label(dark),
+        ActionStyle::Normal => ui.visuals().text_color(),
+        ActionStyle::Danger => theme::danger_label(dark),
+    };
+    // 直接改当前界面的样式再还原。包一层子界面的话，按钮在可换行的一行里就不会换行。
+    let saved = ui.visuals().widgets.clone();
+    {
+        let widgets = &mut ui.visuals_mut().widgets;
+        let border = Stroke::new(1.0, theme::button_border(dark));
+        widgets.inactive.bg_stroke = border;
+        widgets.hovered.bg_stroke = border;
+        if style == ActionStyle::Primary {
+            widgets.inactive.weak_bg_fill = theme::accent();
+            widgets.hovered.weak_bg_fill = theme::accent_hovered();
+            widgets.active.weak_bg_fill = theme::accent_pressed();
+            widgets.inactive.bg_stroke = Stroke::NONE;
+            widgets.hovered.bg_stroke = Stroke::NONE;
+        } else if style == ActionStyle::Accent {
+            let border = Stroke::new(1.0, theme::accent().gamma_multiply(0.7));
+            widgets.inactive.weak_bg_fill = theme::accent_tint(dark);
+            widgets.hovered.weak_bg_fill = theme::row_selection(dark);
+            widgets.active.weak_bg_fill = theme::row_selection(dark);
+            widgets.inactive.bg_stroke = border;
+            widgets.hovered.bg_stroke = border;
+        }
+    }
+    let button = egui::Button::new(egui::RichText::new(text).size(12.5).color(color));
+    let response = ui.add_enabled(enabled, button.small().min_size(min_size));
+    ui.visuals_mut().widgets = saved;
+    response
 }
 
 pub fn change_color(kind: ChangeKind) -> Color32 {

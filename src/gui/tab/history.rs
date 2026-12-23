@@ -32,8 +32,10 @@ impl RepoTab {
                 panes.details = Some(size);
             }
         }
+        // 顶部留白，第一行不贴着工具栏。
+        let margin = egui::Margin { top: 6, ..Default::default() };
         egui::CentralPanel::default()
-            .frame(egui::Frame::new().fill(ui.visuals().panel_fill))
+            .frame(egui::Frame::new().fill(ui.visuals().panel_fill).inner_margin(margin))
             .show(ui, |ui| {
                 if let Some(data) = data {
                     self.history_list(ui, data);
@@ -122,8 +124,9 @@ impl RepoTab {
                     .vertical_scroll_offset((row as f32 * ROW_HEIGHT - height / 2.0).max(0.0));
             }
         }
+        // show_rows 按外层间距换算行的位置，必须在调用前清零，否则滚动时行会错位、底部留白。
+        ui.spacing_mut().item_spacing.y = 0.0;
         let output = scroll.show_rows(ui, ROW_HEIGHT, count, |ui, range| {
-            ui.spacing_mut().item_spacing.y = 0.0;
             for row in range {
                 self.history_row(ui, data, index_at(row), graph_width, searching);
             }
@@ -145,13 +148,17 @@ impl RepoTab {
         let (rect, response) = ui.allocate_exact_size(vec2(width, ROW_HEIGHT), Sense::click());
         let dark = ui.visuals().dark_mode;
         let selected = self.selected_commit == Some(commit.id);
+        let highlight = rect.shrink2(vec2(4.0, 0.0));
         if selected {
-            ui.painter()
-                .rect_filled(rect, 0.0, theme::history_selection(dark));
+            ui.painter().rect_filled(
+                highlight,
+                theme::ROW_RADIUS,
+                theme::history_selection(dark),
+            );
         } else if response.hovered() {
             ui.painter().rect_filled(
-                rect,
-                0.0,
+                highlight,
+                theme::ROW_RADIUS,
                 ui.visuals()
                     .widgets
                     .hovered

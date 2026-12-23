@@ -16,7 +16,7 @@ Without a subcommand, `git-forker` opens the graphical interface. The same binar
 - Merge, rebase, cherry-pick, revert, and a basic bisect flow
 - Stashes, tags, remotes, and submodules
 - Side-by-side diffs, blame, and per-file history
-- Several repositories open as tabs, plus a command palette and keyboard shortcuts
+- Switch between several repositories from the sidebar list, plus a command palette and keyboard shortcuts
 - Light, dark, or system appearance
 - Interface languages: Simplified Chinese, Traditional Chinese, English, and Japanese, or follow the system locale
 

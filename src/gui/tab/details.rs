@@ -141,6 +141,7 @@ impl RepoTab {
                     let response = ui
                         .horizontal(|ui| {
                             ui.add_space(10.0);
+                            ui.set_max_width(ui.available_width() - 10.0);
                             file_row(ui, file, selected, false).response
                         })
                         .inner;

@@ -8,12 +8,12 @@ use eframe::egui::{
 use git_forker::{DiffLine, FileDiff, LineKind};
 
 use super::syntax::{self, Span};
-use super::widgets::{ADDED_BG, REMOVED_BG, SELECTED_LINE_BG};
+use super::widgets::{ADDED_BG, ActionStyle, REMOVED_BG, SELECTED_LINE_BG, action_button};
 
 const ADDED_WORD_BG: Color32 = Color32::from_rgba_unmultiplied_const(70, 190, 100, 140);
 const REMOVED_WORD_BG: Color32 = Color32::from_rgba_unmultiplied_const(230, 80, 90, 140);
 
-const LINE_HEIGHT: f32 = 18.0;
+const LINE_HEIGHT: f32 = 20.0;
 const HEADER_HEIGHT: f32 = 24.0;
 
 /// 差异所在的位置，决定可以执行哪些区块操作。
@@ -124,6 +124,8 @@ pub fn show(
         request: &mut request,
     };
 
+    // 行与行之间不留间距，增删底色才能连成一片。
+    ui.spacing_mut().item_spacing.y = 0.0;
     if options.wrap {
         egui::ScrollArea::vertical()
             .id_salt("diff-wrap")
@@ -186,22 +188,26 @@ impl RowContext<'_> {
         } else {
             LINE_HEIGHT
         };
-        let width = ui.available_width().max(400.0);
+        // 换行模式没有横向滚动，不能比面板更宽。
+        let min_width = if self.options.wrap { 0.0 } else { 400.0 };
+        let width = ui.available_width().max(min_width);
         let (rect, _) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
         ui.painter()
             .rect_filled(rect, 0.0, ui.visuals().faint_bg_color);
+        // 按可见范围排版：代码横向滚动或面板较窄时，区块按钮仍留在右边缘。
+        let visible = rect.intersect(ui.clip_rect());
         let mut child = ui.new_child(
             UiBuilder::new()
-                .max_rect(rect.shrink2(Vec2::new(6.0, 0.0)))
+                .max_rect(visible.shrink2(Vec2::new(6.0, 0.0)))
                 .layout(Layout::left_to_right(Align::Center)),
         );
-        child.label(
-            egui::RichText::new(&hunk.header)
-                .monospace()
-                .size(11.5)
-                .color(child.visuals().weak_text_color()),
-        );
+        let title = egui::RichText::new(&hunk.header)
+            .monospace()
+            .size(11.5)
+            .color(child.visuals().weak_text_color());
+        let title = egui::Label::new(title).truncate();
         if self.options.mode == DiffMode::ReadOnly || !self.options.hunk_ops {
+            child.add(title);
             return;
         }
         let selected = self.selection.in_hunk(h);
@@ -213,34 +219,40 @@ impl RowContext<'_> {
                     op,
                 });
             };
+            let button = |ui: &mut Ui, label: &str, style: ActionStyle| {
+                action_button(ui, true, label, style, Vec2::new(0.0, 18.0)).clicked()
+            };
             match self.options.mode {
                 DiffMode::Unstaged => {
                     if !selected.is_empty() {
-                        if ui.small_button(tr!("放弃所选行")).clicked() {
+                        if button(ui, tr!("放弃所选行"), ActionStyle::Danger) {
                             push(HunkOp::Discard, true);
                         }
-                        if ui.small_button(tr!("暂存所选行")).clicked() {
+                        if button(ui, tr!("暂存所选行"), ActionStyle::Accent) {
                             push(HunkOp::Stage, true);
                         }
                     }
-                    if ui.small_button(tr!("放弃区块")).clicked() {
+                    if button(ui, tr!("放弃区块"), ActionStyle::Danger) {
                         push(HunkOp::Discard, false);
                     }
-                    if ui.small_button(tr!("暂存区块")).clicked() {
+                    if button(ui, tr!("暂存区块"), ActionStyle::Accent) {
                         push(HunkOp::Stage, false);
                     }
                 }
                 DiffMode::Staged => {
-                    if !selected.is_empty() && ui.small_button(tr!("取消暂存所选行")).clicked()
+                    if !selected.is_empty()
+                        && button(ui, tr!("取消暂存所选行"), ActionStyle::Normal)
                     {
                         push(HunkOp::Unstage, true);
                     }
-                    if ui.small_button(tr!("取消暂存区块")).clicked() {
+                    if button(ui, tr!("取消暂存区块"), ActionStyle::Normal) {
                         push(HunkOp::Unstage, false);
                     }
                 }
                 DiffMode::ReadOnly => {}
             }
+            // 按钮先占位，标题用剩下的宽度，太长时省略，不会把按钮挤出去。
+            ui.with_layout(Layout::left_to_right(Align::Center), |ui| ui.add(title));
         });
     }
 
@@ -256,7 +268,8 @@ impl RowContext<'_> {
         let text = displayed(line);
         let style = &self.styles[h][l];
         let gutter_width = self.gutter * 2.0 + 30.0;
-        let available = ui.available_width().max(400.0);
+        let min_width = if self.options.wrap { 0.0 } else { 400.0 };
+        let available = ui.available_width().max(min_width);
 
         let mut job = LayoutJob::default();
         if self.options.wrap {

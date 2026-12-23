@@ -58,6 +58,8 @@ struct Row<'a> {
     text: &'a str,
     strong: bool,
     selected: bool,
+    /// 切换主视图的行，选中时用强调色；其余行用中性色。
+    primary: bool,
     trailing: Option<String>,
     chevron: Option<bool>,
 }
@@ -71,6 +73,7 @@ impl<'a> Row<'a> {
             text,
             strong: false,
             selected: false,
+            primary: false,
             trailing: None,
             chevron: None,
         }
@@ -83,13 +86,17 @@ impl<'a> Row<'a> {
         if self.selected {
             ui.painter().rect_filled(
                 rect.shrink2(vec2(4.0, 1.0)),
-                6.0,
-                theme::row_selection(dark),
+                theme::ROW_RADIUS,
+                if self.primary {
+                    theme::row_selection(dark)
+                } else {
+                    theme::neutral_selection(dark)
+                },
             );
         } else if response.hovered() {
             ui.painter().rect_filled(
                 rect.shrink2(vec2(4.0, 1.0)),
-                6.0,
+                theme::ROW_RADIUS,
                 ui.visuals()
                     .widgets
                     .hovered
@@ -190,9 +197,9 @@ impl RepoTab {
     }
 
     fn sidebar_with(&mut self, ui: &mut Ui, data: &TabData) {
-        ui.add_space(8.0);
+        ui.add_space(6.0);
         ui.horizontal(|ui| {
-            ui.add_space(12.0);
+            ui.add_space(10.0);
             ui.label(RichText::new(&self.name).strong().size(15.0));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.add_space(6.0);
@@ -205,6 +212,7 @@ impl RepoTab {
             data.tree.unstaged.len() + data.tree.staged.len() + data.tree.conflicted.len();
         let mut row = Row::new(0, tr!("本地更改"));
         row.icon = Some(Icon::LocalChanges);
+        row.primary = true;
         row.selected = self.view == View::LocalChanges;
         row.trailing = (changes > 0).then(|| changes.to_string());
         if row.show(ui).clicked() {
@@ -212,24 +220,32 @@ impl RepoTab {
         }
         let mut row = Row::new(0, tr!("全部提交"));
         row.icon = Some(Icon::AllCommits);
+        row.primary = true;
         row.selected = self.view == View::History;
         if row.show(ui).clicked() {
             self.view = View::History;
         }
         ui.add_space(6.0);
         ui.separator();
+        ui.add_space(4.0);
 
+        // 模式切换和输入框排在同一行，左右边缘与列表行的选中底色对齐。
         ui.horizontal(|ui| {
-            let spacing = (ui.available_width() - 2.0 * 30.0 - 8.0).max(0.0) / 2.0;
-            ui.add_space(spacing);
-            let accent = ui.visuals().hyperlink_color;
+            ui.add_space(4.0);
+            ui.spacing_mut().item_spacing.x = 2.0;
+            let dark = ui.visuals().dark_mode;
             for (mode, icon, tip) in [
                 (SidebarMode::Branches, Icon::Branch, tr!("分支和引用")),
                 (SidebarMode::Search, Icon::Search, tr!("搜索提交")),
             ] {
-                let (rect, response) = ui.allocate_exact_size(Vec2::splat(30.0), Sense::click());
+                let (rect, response) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::click());
                 let color = if self.sidebar_mode == mode {
-                    accent
+                    ui.painter().rect_filled(
+                        rect,
+                        theme::ROW_RADIUS,
+                        theme::neutral_selection(dark),
+                    );
+                    ui.visuals().strong_text_color()
                 } else {
                     ui.visuals().weak_text_color()
                 };
@@ -242,11 +258,8 @@ impl RepoTab {
                     }
                 }
             }
-        });
-
-        ui.horizontal(|ui| {
-            ui.add_space(8.0);
-            let width = ui.available_width() - 8.0;
+            ui.add_space(4.0);
+            let width = ui.available_width() - 4.0;
             match self.sidebar_mode {
                 SidebarMode::Branches => {
                     ui.add(
@@ -397,7 +410,9 @@ impl RepoTab {
                     for tag in data.refs.tags.iter().filter(|t| matches(&t.name)) {
                         let mut row = Row::new(1, &tag.name);
                         row.icon = Some(Icon::Tag);
-                        row.selected = tag.target.is_some() && self.selected_commit == tag.target;
+                        row.selected = self.view == View::History
+                            && tag.target.is_some()
+                            && self.selected_commit == tag.target;
                         let response = row.show(ui);
                         if response.clicked()
                             && let Some(target) = tag.target
@@ -437,7 +452,9 @@ impl RepoTab {
         } else {
             row.icon = Some(Icon::Branch);
         }
-        row.selected = self.selected_commit == Some(branch.target);
+        // 本地更改视图里看不到提交，引用行不必跟着高亮。
+        row.selected =
+            self.view == View::History && self.selected_commit == Some(branch.target);
         let mut counts = String::new();
         if branch.ahead > 0 {
             counts.push_str(&format!("{}↑", branch.ahead));
@@ -501,7 +518,8 @@ impl RepoTab {
             let branch = branches[index];
             let mut row = Row::new(depth, leaf);
             row.icon = Some(Icon::Branch);
-            row.selected = tab.selected_commit == Some(branch.target);
+            row.selected =
+                tab.view == View::History && tab.selected_commit == Some(branch.target);
             let response = row.show(ui).on_hover_text(&branch.name);
             if response.clicked() {
                 tab.actions.push(Action::RevealCommit(branch.target));
@@ -522,7 +540,7 @@ impl RepoTab {
             .unwrap_or(&stash.message);
         let mut row = Row::new(1, message);
         row.icon = Some(Icon::Stash);
-        row.selected = self.selected_commit == Some(stash.id);
+        row.selected = self.view == View::History && self.selected_commit == Some(stash.id);
         let response = row
             .show(ui)
             .on_hover_text(format!("stash@{{{}}}  {}", stash.index, stash.message));
@@ -561,7 +579,7 @@ impl RepoTab {
     fn submodule_row(&mut self, ui: &mut Ui, module: &SubmoduleInfo) {
         let mut row = Row::new(1, &module.name);
         row.icon = Some(Icon::Submodule);
-        let response = row.show(ui).on_hover_text(tr!("双击在新标签页中打开"));
+        let response = row.show(ui).on_hover_text(tr!("双击打开子模块"));
         let path = self.root.join(&module.path);
         if response.double_clicked() {
             self.requests.push(TabRequest::OpenRepository(path.clone()));

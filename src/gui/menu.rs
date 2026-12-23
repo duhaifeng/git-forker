@@ -13,7 +13,6 @@ pub enum Command {
     Settings,
     Quit,
 
-    NewTab,
     Open,
     QuickLaunch,
     Clone,
@@ -276,7 +275,6 @@ pub fn model(state: &MenuState) -> Vec<Menu> {
         role: Role::Other,
         title: tr!("文件").into(),
         entries: Builder::new()
-            .item(Command::NewTab, tr!("新建标签页"), command(Key::T), true)
             .item(Command::Open, tr!("打开仓库…"), command(Key::O), true)
             .item(
                 Command::QuickLaunch,
@@ -290,7 +288,7 @@ pub fn model(state: &MenuState) -> Vec<Menu> {
                 menu.separator().submenu(tr!("最近打开"), recent)
             })
             .separator()
-            .item(Command::CloseTab, tr!("关闭标签页"), command(Key::W), open)
+            .item(Command::CloseTab, tr!("关闭仓库"), command(Key::W), open)
             .when(!MAC, |menu| {
                 menu.separator()
                     .item(Command::Settings, tr!("设置…"), command(Key::Comma), true)

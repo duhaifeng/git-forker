@@ -4,6 +4,8 @@ use eframe::egui::{
     self, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, Stroke, Theme, Visuals,
 };
 
+use super::icons::Icon;
+
 /// 系统强调色（macOS 蓝）。
 pub fn accent() -> Color32 {
     Color32::from_rgb(10, 132, 255)
@@ -17,7 +19,43 @@ pub fn accent_pressed() -> Color32 {
     Color32::from_rgb(0, 112, 230)
 }
 
-/// 工具栏、标签栏等窗口铬区底色。
+/// 浅强调底色：暂存这类常用操作，以及打开的开关。
+pub fn accent_tint(dark: bool) -> Color32 {
+    if dark {
+        Color32::from_rgb(28, 62, 104)
+    } else {
+        Color32::from_rgb(221, 235, 255)
+    }
+}
+
+/// 浅强调底色上的文字色。
+pub fn accent_label(dark: bool) -> Color32 {
+    if dark {
+        Color32::from_rgb(140, 196, 255)
+    } else {
+        Color32::from_rgb(0, 92, 204)
+    }
+}
+
+/// 放弃、删除等破坏性操作的文字色。
+pub fn danger_label(dark: bool) -> Color32 {
+    if dark {
+        Color32::from_rgb(255, 130, 124)
+    } else {
+        Color32::from_rgb(200, 38, 38)
+    }
+}
+
+/// 操作按钮描边：比面板分隔线和输入框边框更亮，让按钮从背景里分出来。
+pub fn button_border(dark: bool) -> Color32 {
+    if dark {
+        Color32::from_rgb(98, 98, 103)
+    } else {
+        Color32::from_rgb(180, 180, 186)
+    }
+}
+
+/// 工具栏等窗口铬区底色。
 pub fn chrome_fill(dark: bool) -> Color32 {
     if dark {
         Color32::from_rgb(40, 40, 42)
@@ -35,16 +73,42 @@ pub fn manager_fill(dark: bool) -> Color32 {
     }
 }
 
-/// 标签栏整条胶囊的底色。
-pub fn tab_strip_fill(dark: bool) -> Color32 {
+/// 工具栏按钮平时的底色。
+pub fn toolbar_button_fill(dark: bool) -> Color32 {
     if dark {
-        Color32::from_rgb(50, 50, 52)
+        Color32::from_rgb(54, 54, 57)
     } else {
-        Color32::from_rgb(220, 220, 222)
+        Color32::from_rgb(248, 248, 250)
     }
 }
 
-/// 列表、侧栏、标签页的选中底色（统一用淡强调色）。
+/// 工具栏图标按功能上色：同步是蓝色，贮藏是橙色，分支是绿色，命令面板是紫色。
+/// 其余图标跟随文字颜色。
+pub fn toolbar_icon(icon: Icon, dark: bool) -> Option<Color32> {
+    let (on_dark, on_light) = match icon {
+        Icon::Fetch | Icon::Pull | Icon::Push => ((92, 172, 255), (0, 104, 220)),
+        Icon::Stash => ((247, 178, 78), (190, 112, 0)),
+        Icon::Branch => ((98, 208, 138), (24, 134, 70)),
+        Icon::QuickLaunch => ((190, 150, 255), (122, 70, 210)),
+        _ => return None,
+    };
+    let (r, g, b) = if dark { on_dark } else { on_light };
+    Some(Color32::from_rgb(r, g, b))
+}
+
+/// 列表行、侧栏行选中和悬停底色的圆角。
+pub const ROW_RADIUS: f32 = 6.0;
+
+/// 次要选中底色：当前仓库、侧栏里的引用等，只表示位置，不抢焦点。
+pub fn neutral_selection(dark: bool) -> Color32 {
+    if dark {
+        Color32::from_rgb(58, 58, 62)
+    } else {
+        Color32::from_rgb(212, 212, 217)
+    }
+}
+
+/// 主要选中底色：当前视图、选中的文件和提交。
 pub fn row_selection(dark: bool) -> Color32 {
     if dark {
         Color32::from_rgb(38, 79, 140)
@@ -193,13 +257,13 @@ fn visuals(dark: bool) -> Visuals {
         widget.corner_radius = CornerRadius::same(6);
     }
     if dark {
-        visuals.widgets.inactive.weak_bg_fill = Color32::from_rgb(56, 56, 58);
-        visuals.widgets.inactive.bg_fill = Color32::from_rgb(56, 56, 58);
-        visuals.widgets.hovered.weak_bg_fill = Color32::from_rgb(64, 64, 66);
-        visuals.widgets.hovered.bg_fill = Color32::from_rgb(70, 70, 72);
-        visuals.widgets.active.weak_bg_fill = Color32::from_rgb(78, 78, 80);
+        visuals.widgets.inactive.weak_bg_fill = Color32::from_rgb(66, 66, 69);
+        visuals.widgets.inactive.bg_fill = Color32::from_rgb(66, 66, 69);
+        visuals.widgets.hovered.weak_bg_fill = Color32::from_rgb(80, 80, 84);
+        visuals.widgets.hovered.bg_fill = Color32::from_rgb(80, 80, 84);
+        visuals.widgets.active.weak_bg_fill = Color32::from_rgb(92, 92, 96);
     } else {
-        visuals.widgets.inactive.weak_bg_fill = Color32::from_rgb(232, 232, 234);
+        visuals.widgets.inactive.weak_bg_fill = Color32::from_rgb(240, 240, 242);
         visuals.widgets.hovered.weak_bg_fill = Color32::from_rgb(222, 222, 224);
         visuals.widgets.active.weak_bg_fill = Color32::from_rgb(210, 210, 212);
     }

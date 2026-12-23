@@ -354,7 +354,7 @@ fn general_page(ui: &mut Ui, state: &mut AppState) {
     row(ui, tr!("启动"), |ui| {
         ui.checkbox(
             &mut state.preferences.restore_tabs,
-            tr!("重新打开上次的仓库标签页"),
+            tr!("重新打开上次的仓库"),
         );
     });
     row(ui, tr!("刷新"), |ui| {

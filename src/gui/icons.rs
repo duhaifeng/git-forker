@@ -7,10 +7,12 @@ use eframe::egui::{
 use git_forker::ChangeKind;
 use lucide_icons::Icon as Lucide;
 
-/// 侧栏行、小按钮、标签页等行内位置的图标尺寸。
+/// 侧栏行、小按钮等行内位置的图标尺寸。
 pub const INLINE: f32 = 14.0;
 /// 工具栏按钮的图标尺寸。
-pub const TOOLBAR: f32 = 18.0;
+pub const TOOLBAR: f32 = 21.0;
+/// 工具栏按钮的高度，中央状态框与它等高。
+pub const TOOLBAR_BUTTON: f32 = 52.0;
 /// 折叠箭头、下拉箭头和引用标签里的小图标尺寸。
 pub const SMALL: f32 = 10.0;
 
@@ -60,14 +62,14 @@ impl Icon {
     fn lucide(self) -> Lucide {
         match self {
             Icon::Sidebar => Lucide::PanelLeft,
-            Icon::QuickLaunch => Lucide::FolderOpen,
+            Icon::QuickLaunch => Lucide::Zap,
             Icon::Fetch => Lucide::CloudDownload,
             Icon::Pull => Lucide::ArrowDownToLine,
             Icon::Push => Lucide::ArrowUpFromLine,
             Icon::Stash => Lucide::Archive,
             Icon::Branch => Lucide::GitBranch,
             Icon::OpenIn => Lucide::SquareArrowOutUpRight,
-            Icon::Activity => Lucide::Activity,
+            Icon::Activity => Lucide::ScrollText,
             Icon::LocalChanges => Lucide::FilePen,
             Icon::AllCommits => Lucide::GitCommitHorizontal,
             Icon::Search => Lucide::Search,
@@ -259,29 +261,6 @@ pub fn paint_change(painter: &Painter, center: Pos2, kind: ChangeKind, color: Co
     );
 }
 
-/// 实心圆底加号。圆一直画出来，用来标出需要比普通图标更醒目的操作。
-pub fn circle_plus_button(ui: &mut Ui, tooltip: &str) -> egui::Response {
-    let diameter = 24.0;
-    let (rect, response) = ui.allocate_exact_size(Vec2::splat(diameter), Sense::click());
-    let fill = if response.is_pointer_button_down_on() {
-        super::theme::accent_pressed()
-    } else if response.hovered() {
-        super::theme::accent_hovered()
-    } else {
-        super::theme::accent()
-    };
-    ui.painter()
-        .circle_filled(rect.center(), diameter / 2.0, fill);
-    paint(
-        ui.painter(),
-        rect.center(),
-        14.0,
-        Icon::Plus,
-        Color32::WHITE,
-    );
-    response.on_hover_text(tooltip)
-}
-
 /// 只有图标的小按钮。
 pub fn icon_button(ui: &mut Ui, icon: Icon, tooltip: &str) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(INLINE + 8.0), Sense::click());
@@ -307,34 +286,44 @@ pub fn toolbar_button(
     badge: Option<usize>,
     dropdown: bool,
 ) -> egui::Response {
-    let font = FontId::proportional(11.5);
+    let font = FontId::proportional(12.0);
     let text_width = ui
         .painter()
         .layout_no_wrap(label.to_string(), font.clone(), Color32::WHITE)
         .size()
         .x;
-    let width = (text_width + 14.0).max(44.0) + if dropdown { 8.0 } else { 0.0 };
+    let width = (text_width + 18.0).max(58.0);
     let sense = if enabled {
         Sense::click()
     } else {
         Sense::hover()
     };
-    let (rect, response) = ui.allocate_exact_size(vec2(width, 46.0), sense);
+    let (rect, response) = ui.allocate_exact_size(vec2(width, TOOLBAR_BUTTON), sense);
     let visuals = ui.visuals();
-    if enabled && response.hovered() {
-        ui.painter()
-            .rect_filled(rect, 6.0, visuals.widgets.hovered.weak_bg_fill);
-    }
-    let color = if !enabled {
-        visuals.weak_text_color().gamma_multiply(0.6)
+    // 平时也画出底色，看得出每个按钮的边界。
+    let fill = if enabled && response.is_pointer_button_down_on() {
+        visuals.widgets.active.weak_bg_fill
+    } else if enabled && response.hovered() {
+        visuals.widgets.hovered.weak_bg_fill
     } else {
-        visuals.text_color()
+        super::theme::toolbar_button_fill(visuals.dark_mode)
+    };
+    ui.painter().rect_filled(rect, 8.0, fill);
+    let (color, icon_color) = if enabled {
+        let icon_color = super::theme::toolbar_icon(icon, visuals.dark_mode);
+        (
+            visuals.text_color(),
+            icon_color.unwrap_or(visuals.text_color()),
+        )
+    } else {
+        let faded = visuals.weak_text_color().gamma_multiply(0.6);
+        (faded, faded)
     };
     let icon_center = pos2(
-        rect.center().x - if dropdown { 4.0 } else { 0.0 },
-        rect.top() + 15.0,
+        rect.center().x - if dropdown { 5.0 } else { 0.0 },
+        rect.top() + 19.0,
     );
-    paint(ui.painter(), icon_center, TOOLBAR, icon, color);
+    paint(ui.painter(), icon_center, TOOLBAR, icon, icon_color);
     if dropdown {
         paint(
             ui.painter(),
@@ -345,15 +334,11 @@ pub fn toolbar_button(
         );
     }
     ui.painter().text(
-        pos2(rect.center().x, rect.bottom() - 8.0),
+        pos2(rect.center().x, rect.bottom() - 11.0),
         Align2::CENTER_CENTER,
         label,
         font,
-        if enabled {
-            visuals.weak_text_color()
-        } else {
-            color
-        },
+        color,
     );
     if let Some(count) = badge.filter(|count| *count > 0) {
         let text = if count > 99 {
@@ -363,13 +348,13 @@ pub fn toolbar_button(
         };
         let galley = ui
             .painter()
-            .layout_no_wrap(text, FontId::proportional(9.5), Color32::WHITE);
-        let size = vec2(galley.size().x.max(7.0) + 6.0, 13.0);
+            .layout_no_wrap(text, FontId::proportional(10.5), Color32::WHITE);
+        let size = vec2(galley.size().x.max(8.0) + 7.0, 15.0);
         let badge = Rect::from_center_size(
-            icon_center + vec2(TOOLBAR / 2.0 + 3.0, -TOOLBAR / 2.0 + 1.0),
+            icon_center + vec2(TOOLBAR / 2.0 + 6.0, -TOOLBAR / 2.0 + 3.0),
             size,
         );
-        ui.painter().rect_filled(badge, 6.5, Color32::from_gray(95));
+        ui.painter().rect_filled(badge, 7.5, super::theme::accent());
         ui.painter()
             .galley(badge.center() - galley.size() / 2.0, galley, Color32::WHITE);
     }

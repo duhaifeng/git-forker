@@ -35,7 +35,7 @@ pub enum ChangesLayout {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Preferences {
-    /// 启动时重新打开上次的仓库标签页。
+    /// 启动时重新打开上次打开的仓库。
     pub restore_tabs: bool,
     /// 窗口重新获得焦点时刷新当前仓库。
     pub refresh_on_focus: bool,

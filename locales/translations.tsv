@@ -64,7 +64,7 @@ git-forker: 切换前自动贮藏	git-forker: 切換前自動儲藏	git-forker: 
 全部暂存	全部暫存	Stage All	すべてステージ
 关于 git-forker	關於 git-forker	About git-forker	git-forker について
 关闭	關閉	Close	閉じる
-关闭标签页	關閉分頁	Close Tab	タブを閉じる
+关闭仓库	關閉儲存庫	Close Repository	リポジトリを閉じる
 冲突	衝突	Conflicted	競合
 减少上下文行	減少上下文行	Fewer Context Lines	コンテキスト行を減らす
 分支	分支	Branches	ブランチ
@@ -103,7 +103,7 @@ git-forker: 切换前自动贮藏	git-forker: 切換前自動儲藏	git-forker: 
 即使未合并也删除 (-D)	即使未合併也刪除 (-D)	Delete even if not merged (-D)	マージされていなくても削除 (-D)
 压缩为一次更改 (--squash)	壓縮為一次變更 (--squash)	Squash into one change (--squash)	1 つの変更にまとめる (--squash)
 原名称: {old}	原名稱: {old}	Current name: {old}	元の名前: {old}
-双击在新标签页中打开	按兩下在新分頁中開啟	Double-click to open in a new tab	ダブルクリックで新しいタブで開く
+双击打开子模块	按兩下開啟子模組	Double-click to open the submodule	ダブルクリックでサブモジュールを開く
 取消	取消	Cancel	キャンセル
 取消暂存	取消暫存	Unstage	アンステージ
 取消暂存区块	取消暫存區塊	Unstage Hunk	ハンクをアンステージ
@@ -267,7 +267,6 @@ git-forker: 切换前自动贮藏	git-forker: 切換前自動儲藏	git-forker: 
 新建分支…	新增分支…	New Branch…	新規ブランチ…
 新建本地仓库…	新增本機儲存庫…	Create New Local Repository…	新規ローカルリポジトリを作成…
 新建标签…	新增標籤…	New Tag…	新規タグ…
-新建标签页	新增分頁	New Tab	新規タブ
 方式	方式	Mode	モード
 无法以文本方式读取该文件	無法以文字方式讀取該檔案	The file cannot be read as text	このファイルはテキストとして読み込めません
 无法保存界面状态：{err}	無法儲存介面狀態：{err}	Could not save window state: {err}	画面の状態を保存できません：{err}
@@ -474,10 +473,10 @@ Git 程序	Git 程式	Git Program	Git プログラム
 终端程序	終端機程式	Terminal App	ターミナルアプリ
 行	行	lines	行
 行为	行為	Behavior	動作
-这些是仓库页的默认值，修改后会应用到所有已打开的仓库页；在仓库页里临时调整只影响当前页。	這些是儲存庫頁的預設值，修改後會套用到所有已開啟的儲存庫頁；在儲存庫頁中臨時調整只影響目前頁面。	These are the defaults for repository tabs. Changes apply to every open tab; adjustments made inside a tab only affect that tab.	リポジトリタブの既定値です。変更は開いているすべてのタブに反映されます。タブ内での一時的な調整はそのタブだけに適用されます。
+这些是仓库页的默认值，修改后会应用到所有已打开的仓库页；在仓库页里临时调整只影响当前页。	這些是儲存庫頁的預設值，修改後會套用到所有已開啟的儲存庫頁；在儲存庫頁中臨時調整只影響目前頁面。	These are the defaults for repositories. Changes apply to every open repository; adjustments made while viewing a repository only affect that one.	リポジトリの既定値です。変更は開いているすべてのリポジトリに反映されます。各リポジトリでの一時的な調整はそのリポジトリだけに適用されます。
 选择 git 可执行文件	選擇 git 執行檔	Choose git Executable	git の実行ファイルを選択
 通用	一般	General	一般
-重新打开上次的仓库标签页	重新開啟上次的儲存庫分頁	Reopen the repository tabs from last time	前回のリポジトリタブを再度開く
+重新打开上次的仓库	重新開啟上次的儲存庫	Reopen the repositories from last time	前回のリポジトリを再度開く
 长行自动换行	長行自動換行	Wrap long lines	長い行を折り返す
 集成	整合	Integration	連携
 仓库列表	儲存庫列表	Repositories	リポジトリ一覧
